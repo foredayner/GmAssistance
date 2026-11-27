@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRPG GM 보조</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="home" class="hidden">
+  <h1>무엇을 할까요?</h1>
+  <div id="homecards">
+    <button class="hcard" data-mode="gm"><b>🎲 GM 어시스턴스</b><span>시나리오를 읽고 선택지·진행을 돕습니다</span><i></i></button>
+    <button class="hcard" data-mode="free"><b>💬 자유 모드</b><span>시나리오 없이 대화를 듣고 제안·기억을 돕습니다</span><i></i></button>
+    <button class="hcard" data-mode="log"><b>📊 로그 성향 분석</b><span>세션 로그에서 PL·GM 성향을 분석합니다</span><i></i></button>
+  </div>
+</div>
+<div id="gmstart" class="hidden">
+  <h1>🎲 GM 어시스턴스</h1>
+  <div id="gsbody">
+    <button id="gscont" class="gsbtn"><b>▶ 이어서하기</b><span id="gscontsub"></span></button>
+    <button id="gsload" class="gsbtn"><b>📂 불러오기</b><span>저장된 목록에서 골라요</span></button>
+    <div id="gslistbox" class="gscard hidden"><div id="gslist" class="muted small"></div></div>
+    <button id="gsnew" class="gsbtn"><b>✨ 새 시나리오</b><span>시나리오·로그·성향표·진행 설정을 모두 처음 상태로 시작해요</span></button>
+    <div id="gsmsg" class="muted"></div>
+    <div class="row2"><button id="gsback" class="ghost">← 처음으로</button></div>
+  </div>
+</div>
+<header>
+  <button id="homebtn" class="ghost hidden">← 처음으로</button>
+  <strong id="apptitle">🎲 GM 보조</strong>
+  <span id="mode" class="badge"></span>
+  <span id="busy" class="badge busy" hidden>생각 중…</span>
+  <span id="usage" class="badge" title="이번 세션 누적 토큰 (입력은 캐시 포함)"></span>
+</header>
+
+<nav id="tabs">
+  <button data-tab="play" class="on">진행</button>
+  <button data-tab="scn" id="tabscn">시나리오</button>
+  <button data-tab="prof">성향표</button>
+  <button data-tab="log">로그 분석</button>
+  <button data-tab="rep">재생</button>
+  <button data-tab="cas">사례집</button>
+  <button data-tab="set">⚙ 설정</button>
+  <button data-tab="sav">저장</button>
+</nav>
+
+<main id="tab-free" class="hidden">
+  <section>
+    <h2>대화</h2>
+    <div id="flog"></div>
+    <div class="row2"><input id="fname" placeholder="이름(선택)" style="max-width:90px"><input id="ftext" placeholder="말한 내용을 입력…"><button id="fsend">보내기</button></div>
+  </section>
+  <section>
+    <h2>제안</h2>
+    <div id="fcards"></div>
+    <div class="row2"><button id="frun">지금 제안</button><label><input type="checkbox" id="fauto"> 자동</label><label><input type="checkbox" id="fvoicefix"> 음성 교정</label><label title="제안 중 하나를 밈·드립으로 만듭니다"><input type="checkbox" id="fjoke"> 드립 후보</label></div>
+    <div id="fusage" class="muted small"></div>
+  </section>
+  <section>
+    <h2>상황</h2>
+    <div id="fpresets"></div>
+    <textarea id="fsetup" rows="3" placeholder="직접 입력일 때 역할·말투를 적어 주세요. 예) 친구들과 여행 일정을 상의 중. 일정 정리를 도와줘."></textarea>
+    <div class="row2"><button id="fsetsave">저장</button><button id="freset" class="ghost">대화 초기화</button></div>
+    <h2 style="margin-top:12px">용어 <span class="muted small">(이름·챔피언·아이템 등, 쉼표/줄바꿈) — 음성 인식과 교정에 쓰여요</span></h2>
+    <textarea id="fgloss" rows="3" placeholder="예) 애쉬, 럭스, 카르마, 와드, 갱"></textarea>
+    <div class="row2"><button id="fglsave" class="ghost">용어 저장</button></div>
+    <h2 style="margin-top:12px">대화 흐름</h2>
+    <div id="fflow" class="muted"></div>
+    <div class="row2"><input id="fsit" placeholder="상황을 직접 고치려면 입력 후 Enter"><button id="fflowreset" class="ghost">흐름 초기화</button></div>
+    <h2 style="margin-top:12px">기억</h2>
+    <div id="fnotes"></div>
+  </section>
+</main>
+
+<main id="tab-play">
+  <section id="col-log">
+    <h2>세션 로그</h2>
+    <div id="log"></div>
+    <form id="form">
+      <select id="speaker"><option>PL</option><option>GM</option></select>
+      <input id="name" placeholder="이름(선택)" size="8">
+      <input id="text" placeholder="PL 행동/대사 입력 (예: a장소를 더 둘러볼게요)" autocomplete="off">
+      <button>전송</button>
+    </form>
+    <button id="reset-log" class="ghost">로그 초기화</button>
+    <details id="ingwrap">
+      <summary>사이트 연결 (CCFOLIA / Roll20 / Foundry) <span id="ingstat" class="badge"></span></summary>
+      <div class="muted">브라우저에 유저스크립트를 설치하면 채팅이 자동으로 이 로그에 들어와요. 사이트에는 아무것도 쓰지 않고 읽기만 해요.</div>
+      <ol class="muted ingsteps">
+        <li>크롬에 Tampermonkey 확장 프로그램을 설치해요.</li>
+        <li>Foundry를 쓴다면 아래에 Foundry 주소를 먼저 적어요(CCFOLIA/Roll20만 쓰면 비워 둬요).</li>
+        <li><a id="ingscript" href="/ingest/gm-assistant.user.js" target="_blank">유저스크립트 설치</a>를 눌러 설치해요. (주소를 바꾸면 다시 설치)</li>
+        <li>CCFOLIA 방, Roll20 게임, Foundry 게임 탭을 새로고침하면 왼쪽 아래에 "GM보조 ● 연결됨"이 떠요. 읽기가 이상하면 거기 [진단]을 눌러 복사한 내용을 알려 주세요.</li>
+      </ol>
+      <div class="row2">
+        <label>Foundry 주소 <input id="ingfv" size="30" placeholder="예: https://내서버.com 또는 localhost:30000"></label>
+      </div>
+      <div class="row2">
+        <label>채널 <input id="ingch" size="12" placeholder="비우면 모두 (예: main)"></label>
+        <label><input type="checkbox" id="ingdice"> 주사위 결과 포함</label>
+        <label><input type="checkbox" id="ingooc"> (괄호) 잡담 제외</label>
+      </div>
+      <div class="muted">화자 역할: 처음 보는 이름은 이름 모양으로 GM/PL을 추정해요. 틀리면 여기서 고치세요. GM이 NPC 이름으로 말하는 경우 그 이름을 GM으로 지정해야 해요.</div>
+      <div id="ingnames"></div>
+      <div id="ingskip" class="muted"></div>
+    </details>
+  </section>
+
+  <section id="col-sug">
+    <h2>GM 선택지</h2>
+    <div id="why" class="why hidden"></div>
+    <div class="controls">
+      <label>혼돈도 <input id="chaos" type="range" min="0" max="100" value="30"> <span id="chaosv">30</span></label>
+      <label><input id="auto" type="checkbox" checked> 자동 갱신</label>
+      <label><input id="pinned" type="checkbox"> 📌 고정</label>
+      <label>미리 만들기 <select id="prefetch"><option value="advance">전진 칸</option><option value="safe">안전 칸</option><option value="auto">자주 고르는 칸</option><option value="off">끔</option></select></label>
+      <label title="음성으로 들어온 줄의 인식 오류를 읽기 AI가 고쳐 로그에 씁니다(원문 보관)"><input type="checkbox" id="voicefix"> 음성 교정</label>
+    <label>장면 자동 이동 <select id="sceneauto"><option value="off">끔</option><option value="high">확신 높을 때</option></select></label>
+      <label><input id="scenelinked" type="checkbox" checked> 연결된 씬만</label>
+      <label title="시나리오에 없는 장소로 가면 임시 씬으로 추가하자고 제안해요. 켜면 확신이 높을 때 묻지 않고 바로 추가해요"><input id="placeauto" type="checkbox"> 새 장소 자동 추가</label>
+      <label title="같은 곳에 너무 오래 머물면 4번 칸이 진행을 밀어 주는 사건(경찰 도착, 정전 등)으로 바뀌어요">압박 <select id="pressure"><option value="off">끔</option><option value="low">약</option><option value="normal">보통</option><option value="high">강</option></select></label>
+      <label title="PL이 시나리오 줄기를 벗어났을 때: 자유=따라가기 우선, 균형=오래 벗어나면 복귀 유도, 줄기 유지=처음부터 복귀 유도">이탈 대응 <select id="deviation"><option value="free">자유</option><option value="balanced">균형</option><option value="keep">줄기 유지</option></select></label>
+      <button id="refresh">새로고침</button>
+    </div>
+    <div id="situation"></div>
+    <div id="skipnote" class="muted"></div>
+    <button id="forcebtn" class="ghost hidden">그래도 만들기</button>
+    <div id="detectnote" class="detect"></div>
+    <div id="scenehint" class="detect hint"></div>
+    <div id="placehint" class="detect hint"></div>
+    <div id="scenemoved" class="detect hint"></div>
+    <div id="hcard" class="hidden"></div>
+    <details id="hlistwrap" class="hidden"><summary>📄 핸드아웃 <span id="hcount" class="badge"></span></summary><div id="hlist"></div></details>
+    <div id="cards"></div>
+    <details id="assistwrap" open>
+      <summary>지시문 · AI에게 부탁 (GM 전용)</summary>
+      <div class="row2">
+        <select id="amode"><option value="narrate">상황 서술</option><option value="npc">NPC 대사</option><option value="ask">AI에게 부탁</option><option value="handout">핸드아웃 만들기</option></select>
+        <select id="anpc" class="hidden"></select>
+      </div>
+      <div id="afocus" class="hidden"></div>
+      <textarea id="atext" rows="2" placeholder="요청/방향 (비워도 됨) 예: 좀 더 긴장감 있게"></textarea>
+      <button id="arun">만들기</button>
+      <div id="amsg" class="muted"></div>
+      <div id="adrafts"></div>
+    </details>
+  </section>
+
+  <section id="col-scn">
+    <h2>현재 시나리오</h2>
+    <div><b id="stitle"></b></div>
+    <div id="sgoal" class="muted"></div>
+    <label>현재 씬 <select id="scene"></select></label>
+    <div id="sdesc" class="muted"></div>
+    <details id="ledgerwrap" open>
+      <summary>사실 장부 (이번 세션)</summary>
+      <div class="muted">GM이 실제로 말한 내용에서 AI가 뽑은 확정 사실이에요. 선택지는 이 사실과 모순되지 않게 만들어져요.</div>
+      <div id="ledger"></div>
+      <div class="row2"><input id="ledgertext" placeholder="사실 직접 추가"><button id="ledgeradd" class="ghost">추가</button></div>
+    </details>
+    <details id="memwrap">
+      <summary>세션 요약 (자동)</summary>
+      <div class="muted">토큰이 많아지면 AI가 오래된 로그를 요약해 저장합니다. 채택한 연출은 요약과 별개로 항상 유지됩니다.</div>
+      <textarea id="memtext" rows="6" placeholder="아직 요약 없음"></textarea>
+      <div id="memextra" class="muted"></div>
+      <button id="memsave" class="ghost">요약 수정 저장</button>
+    </details>
+  </section>
+</main>
+
+<main id="tab-scn" class="hidden">
+  <section id="scn-in">
+    <h2>시나리오 원문</h2>
+    <textarea id="raw" rows="14" placeholder="시나리오 텍스트를 붙여넣고 '구조화'를 누르세요 (API 키 필요)"></textarea>
+    <div class="row"><button id="import" class="ghost">📄 문서 불러오기 (PDF·Word·텍스트·HTML)</button><input type="file" id="importfile" multiple hidden></div>
+    <div id="imsg" class="muted small"></div>
+    <button id="structure">구조화 (AI가 해석)</button>
+    <div id="sprog" class="bar hidden"><i id="sfill" style="width:0%"></i></div>
+    <div id="smsg" class="muted"></div>
+    <div id="sbtns">
+      <button id="scancel" class="ghost hidden">취소</button>
+      <button id="sresume" class="ghost hidden">이어서 하기</button>
+      <button id="spartial" class="ghost hidden">끝난 조각까지 불러오기</button>
+    </div>
+    <details>
+      <summary>JSON 직접 편집 (고급)</summary>
+      <textarea id="sjson" rows="14" spellcheck="false"></textarea>
+      <button id="jsonapply" class="ghost">JSON을 초안으로 불러오기</button>
+    </details>
+  </section>
+  <section id="scn-rv">
+    <h2>AI의 시나리오 해석 검수</h2>
+    <div id="review"></div>
+    <div id="applybar"></div>
+  </section>
+</main>
+<main id="tab-prof" class="hidden">
+  <section>
+    <h2>성향표</h2>
+    <div class="muted">축은 GM이 직접 조정하거나 진행 중 AI가 조금씩 바꿔요. 숫자는 빨강 : 파랑 비율이고 손잡이가 경계예요. 🔒를 누르면 AI가 그 축을 바꾸지 않아요. 별칭(PC 이름 등)을 적어 두면 그 이름으로 입력해도 같은 사람으로 반영돼요. 판정 기준은 criteria.json에서 직접 고칠 수 있어요.</div>
+    <div id="partysum" class="muted"></div>
+    <div id="profrow" class="cols">
+      <div id="gmcard"></div>
+      <div id="plcards"></div>
+      <div id="addcol"><div class="row2"><input id="newpl" placeholder="플레이어 이름"><button id="newplbtn">＋</button></div></div>
+    </div>
+    <details><summary>16유형 표</summary><div id="typetable" class="muted"></div></details>
+    <details><summary>판정 기준표 (criteria.json)</summary><div id="critview"></div></details>
+  </section>
+</main>
+
+<main id="tab-log" class="hidden">
+  <section id="log-left">
+    <h2>과거 로그 성향 테스트</h2>
+    <div class="muted">지난 세션 로그(이름: 대사 형식)를 붙여넣고 화자를 나눈 뒤, 각 화자를 오른쪽 GM/PL 칸에 배정하세요. 한 사람이 여러 이름(NPC 여러 명, PC 이름)으로 말했다면 같은 칸에 넣으면 한 사람으로 분석해요. 진행 중인 세션과는 별개예요. ⚠ 로그는 AI 서버로 전송되니 참가자에게 알려 주세요.</div>
+    <textarea id="logtext" rows="8" placeholder="GM: 어두운 복도가 이어집니다.&#10;민수: 서랍을 뒤져봅니다"></textarea>
+    <button id="logparse">화자 나누기</button>
+    <div id="speakers"></div>
+    <div class="row2"><button id="logrun" class="hidden">성향 분석</button><button id="logapply" class="hidden">성향표에 적용</button></div>
+    <div id="logmsg" class="muted"></div>
+  </section>
+  <section id="log-right">
+    <h2>칸 (GM / PL)</h2>
+    <div id="logcols" class="cols"></div>
+  </section>
+</main>
+<main id="tab-rep" class="hidden">
+  <section id="rep-in">
+    <h2>과거 로그 재생 테스트</h2>
+    <div class="muted">지난 세션 로그를 지금 불러 둔 시나리오에 줄 단위로 넣어서, AI가 낸 선택지와 실제 GM의 진행이 얼마나 비슷했는지 확인해요. 재생하는 동안 현재 세션이 잠시 바뀌고(시작 전에 "자동백업"을 만들어요), 끝나면 원래대로 복원할 수 있어요. ⚠ 실제 AI를 호출하니 비용이 들고 로그는 AI 서버로 전송돼요.</div>
+    <textarea id="replog" rows="8" placeholder="[main] GM : 어두운 복도가 이어집니다.&#10;[main] 민수 : 서랍을 뒤져봅니다"></textarea>
+    <div class="row2"><input type="file" id="repfile" accept=".txt,.log,.text,.html,.htm"><button id="repparse">화자 나누기</button></div>
+    <div id="repspk"></div>
+    <div id="repopts" class="hidden">
+      <div class="row2"><label>재생 범위 <input id="repfrom" size="5" placeholder="처음"> ~ <input id="repto" size="5" placeholder="끝"> 줄</label></div>
+      <div class="row2"><label>시작 씬 <select id="repscene"></select></label></div>
+      <div class="row2"><label>PL 발언 <input id="repevery" size="3" value="1">묶음마다 AI 호출</label> <label>상한 <input id="repcap" size="4" value="40">회</label></div>
+      <div class="row2"><label>속도 <select id="repdelay"><option value="0">빠르게 (줄마다 0.4초)</option><option value="500">줄마다 0.5초</option><option value="1500">줄마다 1.5초</option></select></label> <label><input type="checkbox" id="repscn" checked> 씬 이동 제안 자동 수락</label></div>
+      <div class="row2"><label><input type="checkbox" id="repprof" checked> 현재 성향표를 유지한 채 재생 (같은 로그로 만든 성향표라면 정답을 미리 아는 셈이라 적중률이 높게 나와요. 끄면 빈 성향표에서 시작해요)</label></div>
+      <div class="row2"><label><input type="checkbox" id="repflow" checked> 끝난 뒤 대화 흐름도 학습 (GM 응답 → PL 반응, AI 호출 몇 번 추가)</label></div>
+      <div class="row2"><label><input type="checkbox" id="replearn" checked> 이 재생에서 사례집에 쌓기 (같은 로그의 사례는 재생 중 참고하지 않아요)</label></div>
+      <div class="muted">AI 호출 1회 = 읽기 + (행동이면) 선택지 작성이에요. 상한에 닿으면 거기서 멈춰요.</div>
+      <button id="repstart">재생 시작</button> <button id="repflowonly" class="ghost" title="재생 없이 로그의 대화 흐름만 학습해요">흐름만 학습</button>
+    </div>
+    <div id="repmsg" class="muted"></div>
+  </section>
+  <section id="rep-out">
+    <h2>재생 진행 · 결과</h2>
+    <div class="bar sbar" id="repbar"><i id="repbari"></i></div>
+    <div id="repstat" class="muted"></div>
+    <div id="repctl" class="row2 hidden">
+      <button id="reppause" class="ghost">일시정지</button>
+      <button id="repstop" class="ghost">멈추기</button>
+    </div>
+    <div id="repend" class="row2 hidden">
+      <button id="repdone">원래 세션으로 복원하고 끝내기</button>
+      <button id="repkeep" class="ghost">재생 상태 그대로 두기</button>
+      <a id="repmd" class="ghost-link" href="/api/replay/export?fmt=md">결과 내려받기 (.md)</a>
+      <a id="repjson" class="ghost-link" href="/api/replay/export?fmt=json">.json</a>
+    </div>
+    <div id="repsum"></div>
+    <div id="replist"></div>
+  </section>
+</main>
+<main id="tab-cas" class="hidden">
+  <section id="cas-notes">
+    <h2>GM 스타일 노트</h2>
+    <div class="muted">이 GM이 평소 진행하는 습관을 규칙으로 적어 둔 거예요. 켜 둔 노트는 선택지를 쓸 때마다 AI에게 전달돼요(시나리오와 무관한 규칙만 적으세요). 기본 노트는 올려 주신 로그의 진행 방식에서 뽑았어요.</div>
+    <div id="casnotes"></div>
+    <div class="row2"><button id="casnoteadd" class="ghost">+ 노트 추가</button><button id="casnotesave">저장</button></div>
+    <div id="casnotemsg" class="muted"></div>
+  </section>
+  <section id="cas-flow">
+    <h2>GM 응답 → PL 반응 <span id="flowcount" class="badge"></span></h2>
+    <div class="muted">"GM이 이렇게 말하면 PL이 보통 이렇게 반응했다"는 기록이에요. 재생 탭에서 로그를 재생하거나 [흐름만 학습]으로 쌓아요(GM이 연달아 말하거나 사이에 PC 연기·잡담이 끼어도 맥락을 따져 덩어리로 나눠요). GM 발언 직후 PL이 곧 요구할 것 같으면 전진 칸을 미리 만들고, 멈춤 감지 시간도 이 GM에 맞춰 조정해요. 표본이 적은 유형은 적용하지 않고 표로만 보여요.</div>
+    <div class="row2"><label><input type="checkbox" id="flowon"> 기록을 선택지 타이밍에 사용</label> <label>최소 표본 <input id="flowminn" size="3"></label> <label>미리 만들기 기준 <select id="flowpf"><option value="0.5">PL 요구 50%↑</option><option value="0.6">60%↑</option><option value="0.7">70%↑</option><option value="0.8">80%↑</option></select></label></div>
+    <div id="flowtable"></div>
+    <h3>분석한 로그</h3>
+    <div id="flowlogs"></div>
+    <div id="flowpreview"></div>
+    <div id="flowmsg" class="muted"></div>
+  </section>
+  <section id="cas-list">
+    <h2>사례집 <span id="cascount" class="badge"></span></h2>
+    <div class="muted">"상황 / 고른 선택 / GM의 실제 대처"를 한 쌍으로 쌓아 둔 목록이에요. GM이 선택지를 쓰거나 직접 진행하면 자동으로 쌓이고(이름은 역할로 바꿔 저장), 재생 테스트에서도 쌓여요. 선택지를 만들 때 지금과 같은 상황 유형의 사례 몇 개를 참고하고, 같은 유형에서 GM이 어느 칸을 자주 골랐는지는 적합도에 작게 반영돼요.</div>
+    <div class="row2"><label>참고 사례 수 <select id="casinject"><option>0</option><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <label>범위 <select id="cascope"><option value="all">모든 시나리오</option><option value="this">현재 시나리오만</option></select></label></div>
+    <div class="row2"><select id="casfsit"></select><select id="casfsc"></select><select id="casfsrc"><option value="">출처 전체</option><option value="live">실제 진행</option><option value="replay">재생</option></select></div>
+    <div class="row2"><input id="casfq" placeholder="내용 검색"></div>
+    <div class="row2"><button id="casallon" class="ghost">보이는 것 모두 켜기</button><button id="casalloff" class="ghost">모두 끄기</button><button id="casalldel" class="ghost">모두 삭제</button></div>
+    <div class="row2"><a id="casexp" class="btnlink" href="/api/cases/export" download>사례집 내보내기</a><label class="btnlink">가져오기 <input type="file" id="casimp" accept=".json" hidden></label></div>
+    <div id="casmsg" class="muted"></div>
+    <div id="caslist"></div>
+  </section>
+</main>
+<main id="tab-set" class="hidden">
+  <section>
+    <h2>설정</h2>
+    <div class="muted">바꾸면 바로 저장되고 서버를 다시 켜지 않아도 적용돼요. 항목 옆 ↺는 기본값으로 되돌려요.</div>
+    <div id="setmsg" class="muted"></div>
+    <div id="setcols"></div>
+    <div class="row2"><button id="setresetall" class="ghost">모든 설정을 기본값으로</button></div>
+  </section>
+</main>
+
+<main id="tab-sav" class="hidden">
+  <section>
+    <h2>저장 / 불러오기</h2>
+    <div class="muted">성향표 · 세션 · 시나리오를 한 파일로 저장해요. 서버의 <code>data/saves/</code>에 보관되고, [다운로드]한 파일은 다른 PC에서 [파일 올리기]로 옮길 수 있어요. 불러올 때 어떤 항목을 적용할지 고를 수 있고, 불러오기 직전 상태는 "자동백업"에 남아요. ⚠ 세션 파일에는 로그 전체가 들어 있으니 공유할 때 참가자 동의를 확인하세요.</div>
+    <div id="savmsg" class="muted"></div>
+    <div id="savcols"></div>
+  </section>
+</main>
+<script src="importers.js"></script>
+<script src="handout.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

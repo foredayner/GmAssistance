@@ -1,0 +1,20 @@
+{
+  "name": "gm-assistant-overlay",
+  "version": "1.0.0",
+  "description": "GM 보조 오버레이: 화면 위에 항상 떠 있는 선택지 카드 (Windows)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.gm.assistant.overlay",
+    "productName": "GM보조오버레이",
+    "files": ["main.js", "preload.js", "icon.png"],
+    "win": { "target": "portable", "icon": "icon.png" }
+  }
+}

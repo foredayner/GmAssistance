@@ -1,0 +1,130 @@
+* { box-sizing:border-box; }
+html, body { margin:0; background:transparent; font:13px/1.45 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; color:#e8eefc; overflow:hidden; }
+.hidden { display:none !important; }
+.wrap { position:fixed; top:10px; right:10px; width:380px; max-height:calc(100vh - 20px); display:flex; }
+.ocard { width:100%; display:flex; flex-direction:column; max-height:inherit; background:rgba(16,32,72,var(--oa,.6)); border:2px solid #4c8dff; border-radius:16px; box-shadow:0 6px 24px rgba(0,0,0,.45); overflow:hidden; }
+.ohead { display:flex; align-items:center; gap:8px; padding:8px 10px 6px; -webkit-app-region:no-drag; }
+.oscene { flex:1; font-weight:700; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.obtns button { background:transparent; border:0; color:#b9cdf5; font-size:14px; padding:2px 6px; cursor:pointer; border-radius:6px; }
+.obtns button:hover { background:rgba(255,255,255,.12); }
+#obody { display:flex; flex-direction:column; min-height:0; padding:0 10px 10px; }
+.folded #obody { display:none; }
+.ostat { font-size:11px; color:#9db4e6; margin-bottom:6px; min-height:14px; }
+#olist, #ores { overflow-y:auto; min-height:0; max-height:calc(100vh - 190px); }
+.oopt { border:1px solid rgba(255,255,255,.18); border-radius:10px; margin-bottom:6px; background:#1b2d5c; text-shadow:none; cursor:pointer; } /* 선택지는 투명하지 않게(슬라이더는 카드 배경만) */
+.oopt.top { border-color:#7fb0ff; }
+.oopt.adopted { border-color:#6fd39a; }
+.oopt.dim { background:#14234a; color:#9fb0d6; }
+.orow { display:flex; align-items:center; gap:6px; padding:7px 9px; }
+.otag { font-size:11px; padding:1px 6px; border-radius:999px; background:rgba(255,255,255,.15); }
+.otitle { flex:1; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ofit { font-weight:700; color:#bcd6ff; }
+.odots { display:flex; gap:3px; }
+.odot { width:9px; height:9px; border-radius:50%; border:2px solid #5b6578; }
+.odot.fav { border-color:#e5534b; background:#e5534b; }
+.odot.unfav { border-color:#4c8dff; background:#4c8dff; }
+.odot.unk { border-style:dashed; }
+.odetail { display:none; padding:0 9px 9px; }
+.oopt.open .odetail { display:block; }
+.onarr { margin:2px 0 6px; white-space:pre-wrap; }
+.oextra { font-size:12px; color:#c3d3f5; margin-top:3px; }
+.ochips { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
+.chip { font-size:11px; padding:1px 7px; border-radius:999px; border:2px solid #5b6578; }
+.chip.fav { border-color:#e5534b; background:rgba(229,83,75,var(--a,.25)); }
+.chip.unfav { border-color:#4c8dff; background:rgba(76,141,255,var(--a,.25)); }
+.chip.unk { border-style:dashed; color:#9aa6bd; }
+.ocalc { font-size:11px; color:#9db4e6; margin-top:4px; }
+.oact { margin-top:6px; display:flex; gap:6px; }
+.oact button, .oask button { background:#4c8dff; color:#fff; border:0; border-radius:8px; padding:4px 10px; cursor:pointer; }
+.oact button.ghost { background:rgba(255,255,255,.14); }
+.oask { display:flex; gap:5px; margin-top:6px; }
+.oask input { flex:1; min-width:0; background:rgba(0,0,0,.35); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:8px; padding:5px 8px; }
+.oask select { background:rgba(0,0,0,.35); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:8px; max-width:92px; }
+.oerr { color:#ffb4ae; }
+.odraft { border:1px solid rgba(255,255,255,.18); border-radius:10px; padding:8px 9px; margin-bottom:6px; background:rgba(255,255,255,.05); white-space:pre-wrap; }
+
+/* Electron: 창 = 카드. 머리줄 드래그로 이동, 모든 변/모서리 드래그로 크기 조절 */
+.ocard { position:relative; }
+.ov .wrap { inset:0; top:0; right:0; width:auto; max-height:none; }
+.ov .ocard { height:100%; max-height:none; }
+.ov #obody { flex:1; }
+.ov #olist, .ov #ores { flex:1; max-height:none; }
+.ov .ohead { cursor:move; user-select:none; }
+.rh { position:absolute; z-index:10; }
+.rh-n, .rh-s { left:14px; right:14px; height:7px; cursor:ns-resize; }
+.rh-e, .rh-w { top:14px; bottom:14px; width:7px; cursor:ew-resize; }
+.rh-n { top:0; } .rh-s { bottom:0; } .rh-e { right:0; } .rh-w { left:0; }
+.rh-ne, .rh-nw, .rh-se, .rh-sw { width:14px; height:14px; }
+.rh-ne { top:0; right:0; cursor:nesw-resize; } .rh-sw { bottom:0; left:0; cursor:nesw-resize; }
+.rh-nw { top:0; left:0; cursor:nwse-resize; } .rh-se { bottom:0; right:0; cursor:nwse-resize; }
+.folded .rh-n, .folded .rh-s, .folded .rh-ne, .folded .rh-nw, .folded .rh-se, .folded .rh-sw { display:none; }
+
+/* 선택지 두 줄: 윗줄 제목+적합도, 아랫줄 PL별 호감도 */
+.oaff { margin:-2px 0 0 !important; padding:0 9px 7px; }
+.oopt .otitle { white-space:normal; }
+
+/* 선택지를 부른 이유: 장소 이름 바로 아래 */
+.owhy { padding:0 10px 6px; font-size:12px; font-weight:600; color:#e8efff; line-height:1.35; }
+.owhy .wt { color:#9db4e6; font-weight:500; margin-right:4px; }
+.owhy.stall .wt { color:#e5a14b; }
+.owhy.skip { color:#9aa3b2; font-weight:400; }
+.ocard.folded .owhy { display:none; }
+
+/* 장면 이동 제안 / 자동 이동 알림 */
+.oscn { margin:0 10px 6px; padding:5px 8px; border-radius:10px; background:rgba(76,141,255,.18); border:1px solid #4c8dff; font-size:12px; line-height:1.4; }
+.oscn .warn { color:#f0b45a; display:block; font-size:11px; }
+.oscn button { margin:4px 4px 0 0; font-size:12px; padding:2px 10px; border-radius:8px; border:1px solid #4c8dff; background:#4c8dff; color:#fff; cursor:pointer; }
+.oscn button.g { background:transparent; color:#cfe0ff; }
+.ocard.folded .oscn { display:none; }
+#oauto { opacity:.55; }
+#oauto.on { opacity:1; color:#7fffb0; }
+
+.oopt.wait { background:#14234a; color:#b8c6e6; border-style:dashed; padding:8px 10px; font-size:12px; cursor:default; }
+
+/* 투명도: 배경만 바뀌고 글자는 그림자로 계속 읽히게 */
+.ocard { text-shadow:0 1px 3px rgba(0,0,0,.85); }
+#oalphar { width:70px; vertical-align:middle; accent-color:#4c8dff; background:transparent; border:0; padding:0; }
+/* 자유 모드 / 로그 분석 모드 */
+.m-free #owhy, .m-free #oscn, .m-free #oauto, .m-free #omode, .m-free #onpc, .m-log #owhy, .m-log #oscn, .m-log #oauto, .m-log .oask { display:none !important; }
+.m-log #olist { display:none; }
+.ofs { border:1px solid rgba(255,255,255,.18); border-radius:10px; margin-bottom:6px; padding:7px 9px; background:rgba(255,255,255,.05); }
+.ofs.joke { border-color:#e5a14b; }
+.ofs b { display:block; margin-bottom:2px; }
+.ofs button { margin-top:5px; background:rgba(255,255,255,.14); color:#fff; border:0; border-radius:8px; padding:2px 9px; cursor:pointer; }
+.ofn { font-size:12px; color:#c3d3f5; margin:6px 0 2px; }
+.ofn .sec { color:#9db4e6; font-size:11px; margin-top:4px; }
+
+/* 핸드아웃: 선택지 안의 줄, 선택 표시, 핸드아웃 창 */
+.oopt.sel { border-color:#ffd166; }
+.ohd { margin:6px 0 2px; padding:6px 8px; border-radius:8px; background:#3a3320; border:1px dashed rgba(224,179,74,.6); }
+.ohd-t { font-size:12px; font-weight:600; margin-bottom:4px; }
+#ofocus { display:flex; align-items:center; gap:6px; margin:6px 0 2px; padding:3px 8px; border-radius:8px; background:#1d3a78; border:1px solid #4c8dff; font-size:12px; }
+#ofocus span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#ofocus button { background:transparent; border:0; color:#fff; cursor:pointer; padding:0 5px; }
+body.handview #hbox { padding:10px 0 0 0; }
+.hdcard { background:#16254d; border:2px solid #e0b34a; border-radius:14px; padding:8px 10px; display:flex; flex-direction:column; gap:7px; box-shadow:0 6px 24px rgba(0,0,0,.45); text-shadow:none; }
+.hdcard.compact { font-size:12px; }
+.hc-head { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+.hc-title { flex:1; min-width:0; }
+.hc-kind, .hc-tag { font-size:10px; padding:1px 6px; border-radius:999px; background:rgba(255,255,255,.15); }
+.hc-tag.warn { background:rgba(224,179,74,.3); color:#ffd166; }
+.hc-tag.ok { background:rgba(111,211,154,.25); color:#7fe0ae; }
+.hc-x { background:transparent; border:0; color:#cfe0ff; cursor:pointer; font-size:13px; padding:0 3px; }
+.hc-body { white-space:pre-wrap; line-height:1.55; max-height:260px; overflow-y:auto; padding:8px 9px; border-radius:8px; background:#f1e8cf; color:#2a2218; border:1px solid #d8c89e; }
+.hc-new { font-size:11px; color:#ffd166; }
+.hc-btns { display:flex; gap:5px; flex-wrap:wrap; }
+.hdcard button { background:rgba(255,255,255,.16); color:#fff; border:0; border-radius:8px; padding:3px 9px; cursor:pointer; font-size:12px; }
+.hdcard button.give { background:#2f8f5b; }
+.hdcard button:disabled { opacity:.5; cursor:default; }
+.hc-edit { width:100%; min-height:120px; background:#f1e8cf; color:#2a2218; border:1px solid #d8c89e; border-radius:8px; padding:6px; }
+.hc-rev { display:flex; gap:5px; }
+.hc-rev input { flex:1; min-width:0; background:rgba(0,0,0,.35); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:8px; padding:3px 6px; font-size:12px; }
+.hc-msg { font-size:11px; min-height:12px; opacity:.85; }
+.hc-msg.bad, .hc-err { color:#ff9a9a; }
+.hc-wait { opacity:.85; }
+.hc-meta { display:flex; flex-wrap:wrap; gap:4px; }
+.hc-meta input, .hc-meta select { flex:1 1 45%; min-width:60px; box-sizing:border-box; font-size:11px; padding:2px 4px; background:rgba(0,0,0,.35); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:6px; }
+
+.hc-prev { max-height:330px; overflow-y:auto; border-radius:6px; }
+
+.hc-hint { font-size:10px; opacity:.7; }

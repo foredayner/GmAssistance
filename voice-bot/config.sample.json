@@ -1,0 +1,30 @@
+{
+  "_설명": "이 파일을 config.json 으로 복사해서 고치세요. 토큰은 여기 적지 말고 local-env.bat 에 DISCORD_TOKEN 으로 넣는 걸 추천해요.",
+  "guildId": "",
+  "voiceChannelId": "",
+  "_guildId_설명": "서버(길드) ID. 슬래시 명령을 이 서버에 등록합니다. 비워 두면 명령 등록을 건너뛰니 꼭 채우세요.",
+  "_voiceChannelId_설명": "채우면 봇이 켜질 때 이 음성 채널에 자동으로 들어갑니다. 비워 두면 /gm-join 으로 부르세요.",
+  "server": "http://localhost:3000",
+  "defaultRole": "PL",
+  "users": {
+    "123456789012345678": { "name": "포데", "role": "GM" },
+    "234567890123456789": { "name": "지은비", "role": "PL" }
+  },
+  "_users_설명": "디스코드 사용자 ID → 게임 안에서 부를 이름과 역할(GM/PL). 목록에 없는 사람은 디스코드 표시 이름 + defaultRole 로 보냅니다. 사용자 ID는 디스코드 설정 > 고급 > 개발자 모드를 켠 뒤 프로필 우클릭 > 사용자 ID 복사.",
+  "silenceMs": 1200,
+  "minSec": 0.6,
+  "maxSec": 25,
+  "minRms": 250,
+  "concurrency": 2,
+  "orderWaitSec": 12,
+  "promptRefreshSec": 60,
+  "stt": {
+    "engines": ["whisper-cpp"],
+    "language": "ko",
+    "whisperCpp": { "url": "http://127.0.0.1:8080", "timeoutSec": 60 },
+    "openai": { "model": "whisper-1", "timeoutSec": 60 }
+  },
+  "_stt_설명": "engines 는 앞에서부터 시도합니다. 로컬이 안 될 때 클라우드로 넘기려면 [\"whisper-cpp\", \"openai\"] 로 쓰세요(OPENAI_API_KEY 필요).",
+  "dropPhrases": ["시청해 주셔서 감사합니다", "시청해주셔서 감사합니다", "구독과 좋아요", "자막 제공", "다음 영상에서 만나요", "MBC 뉴스", "감사합니다"],
+  "_dropPhrases_설명": "조용한 소리에서 Whisper가 지어내는 문장들. 이 문장만 통째로 나오면 버립니다."
+}

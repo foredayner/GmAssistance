@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>GM 보조 오버레이</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/overlay.css">
+</head>
+<body>
+<div id="wrap" class="wrap">
+  <div id="card" class="ocard">
+    <div class="ohead" id="ohead">
+      <div class="oscene" id="oscene">연결 중…</div>
+      <div class="obtns">
+        <input id="oalphar" class="hidden" type="range" min="0" max="100" step="5" title="배경 불투명도 (0 = 완전 투명)">
+        <button id="oalpha" title="배경 투명도 조절">◐</button>
+        <button id="oauto" title="장면 자동 이동 켜기/끄기">⇄</button>
+        <button id="orefresh" title="선택지 새로고침">⟳</button>
+        <button id="ofold" title="접기/펴기">▁</button>
+        <button id="ohide" title="숨기기 (Ctrl+Shift+G로 다시 표시)">✕</button>
+      </div>
+    </div>
+    <div class="owhy hidden" id="owhy"></div>
+    <div class="oscn hidden" id="oscn"></div>
+    <div id="obody">
+      <div class="ostat" id="ostat"></div>
+      <div id="olist"></div>
+      <div id="ores" class="hidden"></div>
+      <div id="ofocus" class="hidden"></div>
+      <div class="oask">
+        <select id="omode"><option value="narrate">상황 서술</option><option value="npc">NPC 대사</option><option value="ask">부탁</option><option value="handout">핸드아웃 만들기</option></select>
+        <select id="onpc" class="hidden"></select>
+        <input id="otext" type="text" placeholder="AI에게 요청 (Enter)" autocomplete="off">
+        <button id="orun">▶</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/handout.js"></script>
+<script src="/overlay.js"></script>
+</body>
+</html>

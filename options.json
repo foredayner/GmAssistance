@@ -1,0 +1,247 @@
+{
+  "_설명": "선택지 적합도 계산 설정. 서버를 재시작하지 않아도 파일 저장 즉시 반영돼요. 최종 적합도 = 시나리오 기본점수 × 반복 계수 × 성향 계수 × 혼돈도 계수 × GM 계수 (5~99로 제한). 선택지는 4칸 고정(safe/advance/hint/twist).",
+  "minFit": 5,
+  "maxFit": 99,
+  "minEvidence": 3,
+  "neutralBand": 15,
+  "affinityScale": 1.6,
+  "features": {
+    "clue": {
+      "label": "조사·단서 확인",
+      "pl": {
+        "ob": -1,
+        "mt": 0.5
+      },
+      "gm": {
+        "fi": -0.5
+      }
+    },
+    "npc": {
+      "label": "NPC와 대화·교섭",
+      "pl": {
+        "ob": 1
+      }
+    },
+    "emotion": {
+      "label": "캐릭터 감정·배경을 건드림(연기 계기)",
+      "pl": {
+        "mt": -1
+      }
+    },
+    "puzzle": {
+      "label": "추리·퍼즐·규칙을 활용하는 도전",
+      "pl": {
+        "mt": 1
+      },
+      "gm": {
+        "fi": -0.3
+      }
+    },
+    "roll": {
+      "label": "판정이 핵심",
+      "pl": {
+        "mt": 0.4,
+        "rs": -0.3
+      }
+    },
+    "twist": {
+      "label": "예상 밖 돌발·혼란",
+      "pl": {
+        "st": 1
+      },
+      "gm": {
+        "fi": 1
+      }
+    },
+    "calm": {
+      "label": "예측 가능하고 안정적인 진행",
+      "pl": {
+        "st": -1
+      }
+    },
+    "guided": {
+      "label": "GM이 길을 안내해 수긍하기 쉬움",
+      "pl": {
+        "rs": -1,
+        "ld": 0.5
+      },
+      "gm": {
+        "lt": -0.6
+      }
+    },
+    "friction": {
+      "label": "이의·반박·판을 흔들 여지가 있음",
+      "pl": {
+        "rs": 1
+      }
+    },
+    "open": {
+      "label": "PL이 스스로 결정할 여지가 큼",
+      "pl": {
+        "ld": -1
+      },
+      "gm": {
+        "lt": 1
+      }
+    },
+    "directed": {
+      "label": "GM이 사건을 몰아감(PL은 따라감)",
+      "pl": {
+        "ld": 1
+      },
+      "gm": {
+        "lt": -1
+      }
+    },
+    "comic": {
+      "label": "유쾌·코믹한 분위기",
+      "pl": {},
+      "gm": {
+        "hu": 1
+      }
+    },
+    "grim": {
+      "label": "진지·긴장되는 분위기",
+      "pl": {},
+      "gm": {
+        "hu": -1
+      }
+    }
+  },
+  "repeat": {
+    "_설명": "같은 장소에서 같은 종류의 행동이 n번째일 때(over = n-1). safe(안전)는 감점, advance(전진: 반복이 쌓이면 이동 유도)는 가점. 탐색형 PL이 많을수록 감점이 완만해져요.",
+    "decayBase": 0.8,
+    "decayExplorerBonus": 0.1,
+    "decayFloor": 0.4,
+    "boostStep": 1.1,
+    "boostCap": 1.3,
+    "decaySlots": [
+      "safe"
+    ],
+    "boostSlots": [
+      "advance"
+    ]
+  },
+  "pl": {
+    "_설명": "성향 계수 = 1 + 영향력 × 평균 호감도/100. 영향력은 반복이 늘수록 커져요(취향이 더 갈림). 최근 발언한 PL은 가중 ×recentWeight",
+    "power": 0.2,
+    "powerPerRepeat": 0.1,
+    "powerRepeatCap": 5,
+    "recentWeight": 1.5,
+    "min": 0.8,
+    "max": 1.2
+  },
+  "chaos": {
+    "_설명": "혼돈도(0~100) 계수는 twist(변주) 칸 또는 twist 특징이 있는 선택지에만 적용. 파티가 혼돈형일수록 혼돈도 설정의 영향이 커져요.",
+    "swing": 0.4,
+    "partyWeight": 0.5,
+    "min": 0.5,
+    "max": 1.5
+  },
+  "gm": {
+    "power": 0.1
+  },
+  "cases": {
+    "_설명": "사례집: 선택지를 쓸 때 프롬프트에 붙일 사례 수(inject)와 범위(scope: all=모든 시나리오 / this=현재 시나리오만). 사례집 탭에서 바꾼 값이 우선해요.",
+    "inject": 3,
+    "scope": "all"
+  },
+  "affinity": {
+    "_설명": "선택지 특징 → PL 호감도 보정. breadth=맞는 특징이 여러 개일 때 호감도에 더하는 가중(특징 하나 추가당, 최대 2개까지), negScale=불호(음수) 호감도를 약하게 반영하는 배율, knownConf=이 확실도 이상이어야 '알려진 성향'으로 표시. 곡선 기울기는 affinityScale.",
+    "breadth": 0.15,
+    "negScale": 0.7,
+    "knownConf": 0.2
+  },
+  "group": {
+    "_설명": "여러 PL의 호감도를 합치는 방식. triggerWeight=호출을 부른 PL의 가중, minBlend=나머지 PL을 (평균·최소)로 합칠 때 최소의 비중, miseryAt=이 호감도 이하로 싫어하는 PL이 있으면 합산 가점을 막음(misery=false면 끔), fair=false면 순차 공정성 끔(fairEta=평균보다 덜 맞은 점수 1점당 가중 증가, fairMax=가중 상한, fairDecay=이동평균 유지율, fairMinN=이만큼 쓰인 뒤부터 적용).",
+    "triggerWeight": 2.0,
+    "minBlend": 0.3,
+    "miseryAt": -40,
+    "misery": true,
+    "fair": true,
+    "fairEta": 0.01,
+    "fairMax": 1.5,
+    "fairDecay": 0.8,
+    "fairMinN": 2
+  },
+  "adopt": {
+    "_설명": "GM 채택률 계수: 같은 상황 유형에서 이 칸을 보여 줬을 때 GM이 실제로 쓴 비율이 전체 평균보다 높으면 가점, 낮으면 감점. power=최대 변화폭(0.2=±20%), gamma=오래된 기록의 비중(호출마다 곱함, 1이면 할인 없음), kGlobal·kSit=사전 강도(클수록 기록이 적을 때 평균 쪽으로 보수적), minEvents=이 수 이상 쌓이면 습관 계수 대신 채택률 계수를 써요.",
+    "power": 0.2,
+    "gamma": 0.98,
+    "kGlobal": 8,
+    "kSit": 6,
+    "minEvents": 8
+  },
+  "habit": {
+    "_설명": "GM 습관 계수: 같은 상황 유형에서 GM이 이 칸을 고른 비율이 평균(25%)보다 높으면 가점, 낮으면 감점. power=최대 변화폭(0.1=±10%), minCases=이 상황 유형의 채택 사례가 이 수 이상일 때만 적용.",
+    "power": 0.1,
+    "minCases": 5
+  },
+  "stall": {
+    "_설명": "멈춤 감지: 대화가 평소 답장 속도보다 오래 멈추면 선택지를 한 번 부릅니다(AI 호출 외 비용 없음). 평소 속도 = 최근 메시지 간격의 중앙값. 기준 시간 = 평소 속도 × factor (마지막 말이 GM이면 × gmExtra 추가), minSec~maxSec 안으로 제한. maxSec를 넘는 공백은 휴식으로 보고 부르지 않아요. minGaps보다 간격 표본이 적으면 defaultSec를 씁니다. 같은 침묵에서는 한 번만 부르고, 이미 선택지가 떠 있으면 부르지 않아요.",
+    "enabled": true,
+    "factor": 2.5,
+    "gmExtra": 1.5,
+    "minSec": 30,
+    "maxSec": 300,
+    "minGaps": 6,
+    "defaultSec": 90,
+    "window": 40
+  },
+  "party": {
+    "_설명": "파티 성향(성향표의 주도↔호응 축 평균, 최근 발언 PL 가중). 평균이 -threshold 이하이면 주도형, +threshold 이상이면 호응형. 주도형: PL이 스스로 하는 행동 선언에는 선택지를 만들지 않고 질문·판정 요청에만 만들며 leadSlots 칸만 냅니다(멈춤 감지·직접 요청은 4칸). 멈춤 기준 시간은 주도형 ×leadStallMul, 호응형 ×followStallMul. 호응형은 선언에도 묘사·상황 발생을 붙여 4칸을 냅니다. 근거가 부족한 PL은 계산에서 빠지고, 아무도 근거가 없으면 보통으로 동작합니다.",
+    "enabled": true,
+    "threshold": 25,
+    "leadSlots": [
+      "safe",
+      "advance"
+    ],
+    "leadStallMul": 1.5,
+    "followStallMul": 0.7
+  },
+  "scene": {
+    "_설명": "장면(씬) 이동. 자동 이동은 설정(진행 탭/오버레이)에서 켰을 때만 동작합니다. autoMin: 자동 이동에 필요한 감지 확신도(0~1). cooldownSec: 이동한 직후 이 시간 안에는 자동 이동하지 않고 제안만 합니다. 기본으로 '연결된 씬만'(현재 씬의 이동 경로에 있는 씬) 자동 이동하며, 진행 탭의 '연결된 씬만' 체크를 끄면 어느 씬이든 자동 이동합니다.",
+    "autoMin": 0.8,
+    "cooldownSec": 120
+  },
+  "prefetch": {
+    "_설명": "선택지 미리 만들기. PL 메시지가 들어오면 읽기 결과를 기다리지 않고 한 칸을 먼저 쓰기 시작해요. 읽기가 '행동'으로 판단하고 그 사이 새 메시지가 없으면 그 칸을 그대로 쓰고, 아니면 버려요. slot(설정에서 바꿈): advance(전진)/safe(안전)/auto(GM이 자주 고르는 칸)/off. minGapMs: 이 시간 안에 또 미리 만들지 않아요. maxPerMin: 1분에 최대 횟수. skipShort: 이 글자 수 이하의 짧은 말은 미리 만들지 않아요.",
+    "enabled": true,
+    "minGapMs": 1500,
+    "maxPerMin": 8,
+    "skipShort": 3
+  },
+  "voicefix": {
+    "enabled": true,
+    "minConf": 0.8,
+    "maxDist": 0.35
+  },
+  "quality": {
+    "_설명": "선택지 품질. offers: 겹침 방지에 쓸 직전 선택지 기억 개수. ignoreStreak: 이 횟수 이상 연달아 고르지 않은 칸은 방식을 바꾸게 해요. dupSim: 직전 선택지와 이 이상 비슷하면 '비슷함' 표시(0~1). maxNarration: 본문 최대 글자 수. twistMemory: 변주 칸에서 최근 쓴 소재를 기억할 개수(같은 소재 반복 방지). twistSim: 변주가 최근 변주와 이 이상 비슷하면 '비슷함' 표시(0~1).",
+    "offers": 3,
+    "ignoreStreak": 3,
+    "dupSim": 0.6,
+    "maxNarration": 700,
+    "twistMemory": 6,
+    "twistSim": 0.4
+  },
+  "twistSits": [
+    "talk",
+    "move",
+    "rest",
+    "etc"
+  ],
+  "_twistSits": "변주(4번) 칸을 만드는 상황 유형 id 목록. 기본은 대화·이동·휴식·기타(느슨한 장면). 조사·정체·전투·위기·갈등·공개 직전에는 3칸만 보여요. 넣거나 빼려면 tags.json 의 id를 쓰세요.",
+  "linger": {
+    "_설명": "오래 머묾 감지(압박 변주): 같은 씬에서 PL의 행동 선언이 noProgress 번 이어지는 동안 진행도가 minGain 이상 오르지 않으면 약한 압박(1단계), strongAfter 번이면 강한 압박(2단계)이 4번 칸에 나옵니다. 읽기 AI가 센 '반복' 횟수도 weakRepeat/strongRepeat로 함께 봅니다. 설정의 '압박 강도'(끔/약/보통/강)가 이 수를 1.5배/1배/0.7배로 늘리거나 줄입니다. GM이 사건(event)을 진행하면 카운트가 초기화돼요.",
+    "weakAfter": 8,
+    "strongAfter": 14,
+    "minGain": 3,
+    "weakRepeat": 3,
+    "strongRepeat": 5
+  },
+  "handout": {
+    "improv": true,
+    "cooldown": 6
+  }
+}

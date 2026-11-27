@@ -1,0 +1,10 @@
+@echo off
+rem Copy this file to local-env.bat and fill in your key. local-env.bat is never overwritten by updates.
+set ANTHROPIC_API_KEY=sk-ant-xxxxxxxx
+rem set STRUCT_MODEL=claude-sonnet-5-5
+rem set WRITE_MODEL=claude-sonnet-5-5
+rem --- Discord voice bot (see voice-bot/README.md) ---
+rem set DISCORD_TOKEN=your-bot-token
+rem set OPENAI_API_KEY=sk-xxxx
+rem set WHISPER_SERVER_EXE=C:\whisper\whisper-server.exe
+rem set WHISPER_MODEL=C:\whisper\ggml-large-v3-q5_0.bin
