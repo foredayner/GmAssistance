@@ -284,3 +284,36 @@ details > summary { cursor:pointer; color:var(--mut); font-size:13px; }
 .hc-prev { max-height:560px; overflow-y:auto; border-radius:6px; }
 
 .hc-hint { font-size:11px; opacity:.7; }
+
+/* KEY 앱 AI */
+#tab-key { display:grid; gap:12px; padding:12px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); align-items:start; }
+#tab-key.hidden { display:none; }
+.kmodes { display:flex; flex-wrap:wrap; gap:6px; }
+.kmodes button.on { background:#f5c542; color:#1a1400; border-color:#f5c542; font-weight:700; box-shadow:0 0 10px rgba(245,197,66,.65); } /* 선택된 모드(일시정지 포함)는 노란불 */
+.kmodes button.pause.on { background:#f5c542; border-color:#f5c542; }
+button.danger { background:#7a2323; color:#fff; border-color:#a33; }
+#klog { height:34vh; overflow:auto; display:flex; flex-direction:column; gap:6px; margin-bottom:8px; }
+#klog .msg.key { border-left:3px solid var(--acc); }
+.kfixed { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.kdraft { border:1px dashed var(--line); border-radius:8px; padding:8px; margin-bottom:6px; }
+.kdraft input { width:100%; box-sizing:border-box; }
+.kset { display:grid; gap:6px; }
+.kset label { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.kok { color:#4cd37b; } .kwarn { color:#e5a14b; }
+/* KEY: 보낸 기록 / 이벤트 로그 */
+.kbox { max-height: 220px; overflow: auto; border: 1px solid var(--line, #3a3f4b); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.kline { padding: 3px 0; border-bottom: 1px dashed rgba(128,128,128,.25); word-break: break-all; }
+.kline:last-child { border-bottom: 0; }
+.kline .kt { color: #8b93a1; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.kline .kst { display: inline-block; min-width: 3.2em; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: rgba(128,128,128,.2); font-size: 12px; }
+.kline .kk { color: #8b93a1; margin-right: 6px; font-size: 12px; }
+.kline.s-sent .kst { background: rgba(60,180,110,.25); }
+.kline.s-failed .kst { background: rgba(230,80,80,.3); }
+.kline.s-canceled { opacity: .55; }
+.kline.bad { color: #e6a23c; }
+/* KEY: 정보·질문 은행 */
+.kitem { padding: 6px 0; border-bottom: 1px dashed rgba(128,128,128,.3); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.kitem.open { background: rgba(245,197,66,.10); border-radius: 6px; padding-left: 6px; }
+.kitem .kcut { flex-basis: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.kitem button { padding: 2px 8px; font-size: 12px; }
+.kpol { font-size: 11px; padding: 0 6px; border-radius: 6px; background: rgba(128,128,128,.25); }

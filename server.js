@@ -980,9 +980,11 @@ function structPartial() { // 끝난 조각까지 합친 초안
 
 let appMode = 'gm'; // 지금 화면의 모드: 음성 봇/외부 입력이 어디로 들어갈지 정한다 (gm | free | log)
 const FREE = require('./free').create({ dir: DATA_DIR, L, broadcast, applyFixes, markChecked, newMsgId });
+const KEY = require('./key').create({ dir: DATA_DIR, L, broadcast, newId: newMsgId, token: INGEST_TOKEN }); // KEY(앱 AI): ccfolia 앱 탭에서 PL에게 직접 답한다(진행 탭과 별개)
 const routes = {
   ...FREE.routes,
-  'POST /api/mode': async (req, res) => { const b = await readBody(req); if (['gm', 'free', 'log'].includes(b.mode)) { appMode = b.mode; broadcast('mode', { mode: appMode }); } json(res, 200, { mode: appMode }); },
+  ...KEY.routes,
+  'POST /api/mode': async (req, res) => { const b = await readBody(req); if (['gm', 'free', 'log', 'key'].includes(b.mode)) { appMode = b.mode; broadcast('mode', { mode: appMode }); } json(res, 200, { mode: appMode }); },
   'GET /api/mode': async (req, res) => json(res, 200, { mode: appMode }),
   'GET /api/saves/list': async (req, res) => json(res, 200, { items: S.list(DATA_DIR) }),
 
@@ -1575,10 +1577,10 @@ http.createServer(async (req, res) => {
     return;
   }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
-  if (url.pathname === '/api/ingest') { // 다른 사이트(CCFOLIA/Roll20)의 페이지에서 보내는 요청: 토큰이 맞아야만 받는다
+  if (url.pathname === '/api/ingest' || url.pathname.startsWith('/api/key/ext/')) { // 다른 사이트(CCFOLIA/Roll20)의 페이지에서 보내는 요청: 토큰이 맞아야만 받는다
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'content-type, x-gm-token');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   }

@@ -420,6 +420,7 @@ async function init() {
   const on = (name, fn) => es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
   on('message', (m) => { S.log.push(m); addMsg(m); });
   on('fstate', (f) => { FS = f; if (MODE === 'free') renderFree(); });
+  on('kstate', (k) => { KS = k; if (MODE === 'key') renderKey(); });
   on('ffix', (f) => { if (!FS) return; const m = FS.log.find((x) => x.id === f.id); if (m) { m.text = f.text; m.raw = f.raw; m.fixed = { conf: f.conf }; if (MODE === 'free') renderFree(); } });
   on('fix', (f) => {
     const m = S.log.find((x) => x.id === f.id); if (!m) return;
@@ -960,8 +961,8 @@ $('casimp').onchange = async (e) => {
 
 // ---------- 첫 화면 / 모드 ----------
 let MODE = '';
-const MODE_TABS = { gm: ['play', 'scn', 'prof', 'rep', 'cas', 'set', 'sav'], free: [], log: [] };
-const MODE_TITLE = { gm: '🎲 GM 어시스턴스', free: '💬 자유 모드', log: '📊 로그 성향 분석' };
+const MODE_TABS = { gm: ['play', 'scn', 'prof', 'rep', 'cas', 'set', 'sav'], free: [], log: [], key: [] };
+const MODE_TITLE = { gm: '🎲 GM 어시스턴스', free: '💬 자유 모드', log: '📊 로그 성향 분석', key: '🤖 KEY 앱 AI' };
 function showHome() {
   MODE = ''; $('gmstart').classList.add('hidden');
   $('home').classList.remove('hidden');
@@ -978,11 +979,12 @@ function setMode(m) {
   const gm = m === 'gm';
   $('tabs').classList.toggle('hidden', !gm);
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('hidden', !MODE_TABS.gm.includes(b.dataset.tab)));
-  ['play', 'scn', 'prof', 'log', 'rep', 'cas', 'set', 'sav', 'free'].forEach((t) => $('tab-' + t).classList.add('hidden'));
+  ['play', 'scn', 'prof', 'log', 'rep', 'cas', 'set', 'sav', 'free', 'key'].forEach((t) => { const e = $('tab-' + t); if (e) e.classList.add('hidden'); });
   if (gm) { const on = document.querySelector('#tabs button.on') || document.querySelector('#tabs button[data-tab="play"]'); const t = MODE_TABS.gm.includes(on.dataset.tab) ? on : document.querySelector('#tabs button[data-tab="play"]'); t.click(); }
   else $('tab-' + m).classList.remove('hidden');
   $('busy').hidden = true; $('usage').classList.toggle('hidden', !gm); $('mode').classList.toggle('hidden', !gm);
   if (m === 'free') { api('free/reset', {}).then(loadFree); } // 자유 모드는 들어갈 때마다 대화·기억·제안을 비우고 시작(프리셋·설정·용어는 유지)
+  if (m === 'key') loadKey();
   if (gm) showGmStart(); // GM 어시스턴스는 들어갈 때마다 시작 화면(불러오기/새 작성)부터
 }
 // ---------- GM 어시스턴스 시작 화면 ----------
@@ -1349,3 +1351,120 @@ $('setresetall').onclick = async () => {
   const st = {}; j.groups.forEach((g) => g.items.filter((x) => x.src === 'state').forEach((x) => { st[x.path] = x.def; }));
   await api('settings', st); await setEnter(); setSay('모두 기본값으로 되돌렸어요');
 };
+
+
+// ---------- KEY 앱 AI ----------
+let KS = null, TONE_DIRTY = false, INFO_ED = '', Q_ED = '';
+async function loadKey() { KS = await (await fetch('/api/key/state')).json(); renderKey(); }
+function ago(t) { if (!t) return '없음'; const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + '초 전' : Math.round(s / 60) + '분 전'; }
+function renderKey() {
+  if (!KS) return;
+  const md = $('kmodes'); md.textContent = '';
+  (KS.modes || []).forEach((m) => { const on = !KS.paused && KS.mode === m.id; const b = el('button', on ? 'on' : '', `${on ? '● ' : ''}${m.num}. ${m.label}`); b.onclick = () => api('key/mode', { mode: m.id }); md.appendChild(b); });
+  const pb = el('button', 'pause' + (KS.paused ? ' on' : ''), (KS.paused ? '● ' : '') + `${KS.pauseNum || 6}. 일시정지`); pb.onclick = () => api('key/mode', { mode: 5 }); md.appendChild(pb);
+  $('kauto').checked = !!KS.auto; $('kdraft').checked = !!KS.draft;
+  $('kopen').checked = !!(KS.settings && KS.settings.openKnowledge);
+  if (document.activeElement !== $('krevt')) $('krevt').value = (KS.settings && KS.settings.revealTone) || 'keep';
+  $('kall').checked = !!(KS.settings && KS.settings.replyAll); $('kconv').checked = !!(KS.settings && KS.settings.convert);
+  $('knote').textContent = KS.settings && KS.settings.openKnowledge && !KS.paused && !KS.reveal && !KS.bank ? `일반 지식 답변 허용 중: 이곳의 일에는 답하지 않아요. 말투: ${KS.toneLabel}` : KS.paused ? `일시정지 중: 발언에 ${(KS.settings && KS.settings.pauseText) || 'error-333'}만 보내고, 직접 보내기는 막혀 있어요.` : KS.reveal ? `정체 폭로: 자동 답변이 멈춰 있어요. 직접 보내기는 ${(KS.settings && KS.settings.revealTone === 'own') ? '니알라토텝 고유' : '선택한 프리셋'} 말투로 변환돼요.` : KS.bank ? `1-2일차: 정보 ${(KS.info || []).filter((x) => x.open).length}/${(KS.info || []).length}개 공개${KS.activeQ ? ' · 질문 출제 중' : ''} · 말투: ${KS.toneLabel}` : `말투: ${KS.toneLabel}`;
+  { const sel = $('ktone'); if (document.activeElement !== sel) { sel.textContent = ''; (KS.tones || []).forEach((t) => { const o = el('option', null, t.label + (t.custom ? ' (직접)' : t.edited ? ' (수정됨)' : '')); o.value = t.id; if (t.id === KS.tone) o.selected = true; sel.appendChild(o); }); }
+    const cur = (KS.tones || []).find((t) => t.id === KS.tone) || {};
+    $('ktonetag').textContent = cur.custom ? '직접 만든 프리셋' : cur.edited ? '기본 프리셋(수정됨)' : '기본 프리셋';
+    $('ktdel').disabled = !cur.custom; $('ktreset').disabled = !cur.edited;
+    const pe = $('ktprompt'), le = $('ktlabel');
+    if (pe.dataset.id !== KS.tone || (!TONE_DIRTY && document.activeElement !== pe && document.activeElement !== le)) { if (pe.dataset.id !== KS.tone) TONE_DIRTY = false; pe.dataset.id = KS.tone; if (!TONE_DIRTY) { pe.value = KS.tonePrompt || ''; le.value = KS.toneLabel || ''; } } }
+  const linkOk = KS.link && KS.link.at && Date.now() - KS.link.at < 8000;
+  $('klink').replaceChildren(
+    el('span', linkOk ? 'kok' : 'kwarn', linkOk ? '● 유저스크립트 연결됨' : '● 유저스크립트 신호 없음'),
+    document.createTextNode(` · 마지막 신호 ${ago(KS.link && KS.link.at)} · 입력창 ${KS.link && KS.link.input ? '찾음' : '못 찾음'} · 앱 탭 ${KS.link && KS.link.tab ? '찾음' : '못 찾음' + (KS.link && KS.link.tabs ? ` (보이는 탭: ${KS.link.tabs.replace(/\|/g, ', ')})` : '')}${KS.mock ? ' · 목업 모드(API 키 없음)' : ''}${KS.busy ? ' · 생각 중…' : ''}`));
+  const u = KS.usage || {};
+  $('kusage').textContent = `호출 ${KS.calls}회 · 입력 ${(u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0)} · 출력 ${u.output || 0} 토큰 (이번 세션)`;
+  const lg = $('klog'); lg.textContent = '';
+  KS.log.forEach((m) => { const d = el('div', 'msg' + (m.role === 'key' ? ' key' : '')); d.appendChild(el('span', 'who', m.role === 'key' ? KS.keyName : (m.name || '—'))); d.appendChild(document.createTextNode(m.text)); lg.appendChild(d); });
+  lg.scrollTop = 1e9;
+  const dr = $('kdrafts'); dr.textContent = '';
+  (KS.drafts || []).forEach((x) => {
+    const c = el('div', 'kdraft'); const inp = el('input'); inp.value = x.text; c.appendChild(inp);
+    const r = el('div', 'row2'); const s = el('button', null, '보내기'); s.onclick = () => api('key/draft', { id: x.id, send: true, text: inp.value });
+    const g = el('button', 'ghost', '버리기'); g.onclick = () => api('key/draft', { id: x.id }); r.append(s, g); c.appendChild(r); dr.appendChild(c);
+  });
+  const fx = $('kfixed'); fx.textContent = '';
+  (KS.fixed || []).forEach((f) => { const b = el('button', 'ghost', f.label); b.title = f.text; b.onclick = async () => { const r = await api('key/fixed', { id: f.id }); if (r.error) alert(r.error); }; fx.appendChild(b); });
+  const ST = { queued: '대기', sending: '전송 중', sent: '보냄', failed: '실패', canceled: '취소' };
+  const KIND = { reply: '자동 답변', direct: '직접', fixed: '고정 문구', draft: '초안', error: '오류 코드', system: '시스템', question: '출제' };
+  const hm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour12: false });
+  const ob = $('koutbox'); ob.textContent = '';
+  (KS.outbox || []).slice().reverse().forEach((o) => { const d = el('div', 'kline s-' + o.state); d.appendChild(el('span', 'kt', hm(o.sentAt || o.at))); d.appendChild(el('span', 'kst', ST[o.state] || o.state)); d.appendChild(el('span', 'kk', KIND[o.kind] || o.kind || '')); d.appendChild(document.createTextNode(o.text)); ob.appendChild(d); });
+  if (!ob.firstChild) ob.appendChild(el('div', 'muted small', '아직 보낸 글이 없어요'));
+  const ev = $('kevents'); ev.textContent = '';
+  (KS.events || []).slice().reverse().forEach((e) => { const d = el('div', 'kline' + (e.bad ? ' bad' : '')); d.appendChild(el('span', 'kt', hm(e.at))); d.appendChild(document.createTextNode((e.bad ? '⚠ ' : '') + e.text)); ev.appendChild(d); });
+  if (!ev.firstChild) ev.appendChild(el('div', 'muted small', '아직 기록이 없어요'));
+  if (document.activeElement !== $('kmemo')) $('kmemo').value = KS.memo || '';
+  $('ksummary').textContent = KS.summary || '(아직 없음)';
+  const St = KS.settings || {}, ids = { ktab: 'tab', kkey: 'keyName', kign: 'ignoreNames', kdmin: 'delayMin', kdmax: 'delayMax', kpm: 'perMin', kmax: 'maxCalls', kpause: 'pauseText', kgap: 'pauseGap', kban: 'banned' };
+  Object.entries(ids).forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = St[k] != null ? St[k] : ''; });
+  renderBanks();
+  if (document.activeElement !== $('kban')) { $('kban').value = St.banned || ''; $('kban').placeholder = KS.bannedDefault ? '(기본) ' + KS.bannedDefault : '비우면 기본 금지어'; }
+}
+// ----- 정보 은행 / 질문 은행 -----
+function renderBanks() {
+  const il = $('kinfo'); il.textContent = '';
+  (KS.info || []).forEach((x) => {
+    const row = el('div', 'kitem' + (x.open ? ' open' : '')); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!x.open; cb.title = '체크하면 KEY가 이 정보를 알려 줘요'; cb.onchange = () => api('key/info/open', { id: x.id, open: cb.checked });
+    const lb = el('label', null); lb.appendChild(cb); lb.appendChild(document.createTextNode(' ' + x.title));
+    const ed = el('button', 'ghost', '편집'); ed.onclick = () => { INFO_ED = x.id; $('kitl').value = x.title; $('kitx').value = x.text; };
+    const del = el('button', 'ghost', '삭제'); del.onclick = () => { if (confirm(`'${x.title}'을(를) 지울까요?`)) api('key/info/delete', { id: x.id }); };
+    row.append(lb, ed, del, el('div', 'muted small kcut', x.text)); il.appendChild(row);
+  });
+  if (!il.firstChild) il.appendChild(el('div', 'muted small', '정보가 없어요. 아래에서 추가하세요'));
+  const POL = { honest: '정직', wrong: '틀린 값', push: '한쪽 밀기', unsure: '모르는 척' };
+  const aq = (KS.questions || []).find((q) => q.id === KS.activeQ);
+  $('kactiveq').textContent = aq ? `출제 중: ${aq.title} (방침: ${POL[aq.policy]})` : '출제 중인 질문이 없어요';
+  const ql = $('kqs'); ql.textContent = '';
+  (KS.questions || []).forEach((q) => {
+    const row = el('div', 'kitem' + (q.id === KS.activeQ ? ' open' : ''));
+    const go = el('button', null, q.id === KS.activeQ ? '출제 중' : '출제'); go.disabled = !KS.bank || KS.paused; go.title = KS.bank ? '' : '1-2일차 모드에서만 출제할 수 있어요';
+    go.onclick = async () => { const r = await api('key/q/ask', { id: q.id }); if (r.error) alert(r.error); };
+    const ed = el('button', 'ghost', '편집'); ed.onclick = () => { Q_ED = q.id; $('kqtitle').value = q.title; $('kqtext').value = q.text; $('kqa').value = q.a; $('kqb').value = q.b; $('kqtruth').value = q.truth || ''; $('kqpol').value = q.policy || 'honest'; $('kqsay').value = q.say || ''; };
+    const del = el('button', 'ghost', '삭제'); del.onclick = () => { if (confirm(`'${q.title}'을(를) 지울까요?`)) api('key/q/delete', { id: q.id }); };
+    row.append(el('b', null, q.title), el('span', 'kpol', POL[q.policy] || ''), go, ed, del, el('div', 'muted small kcut', `${q.text}  A. ${q.a} / B. ${q.b}`)); ql.appendChild(row);
+  });
+  if (!ql.firstChild) ql.appendChild(el('div', 'muted small', '질문이 없어요. 아래에서 추가하세요'));
+}
+const infoForm = (asNew) => ({ id: asNew ? '' : INFO_ED, title: $('kitl').value, text: $('kitx').value });
+$('kisave').onclick = async () => { const r = await api('key/info/save', infoForm(false)); if (r.error) return alert(r.error); INFO_ED = ''; $('kitl').value = ''; $('kitx').value = ''; };
+$('kinew').onclick = async () => { const r = await api('key/info/save', infoForm(true)); if (r.error) return alert(r.error); INFO_ED = ''; $('kitl').value = ''; $('kitx').value = ''; };
+$('kicancel').onclick = () => { INFO_ED = ''; $('kitl').value = ''; $('kitx').value = ''; };
+$('kinfoclose').onclick = () => api('key/info/closeall');
+const qForm = (asNew) => ({ id: asNew ? '' : Q_ED, title: $('kqtitle').value, text: $('kqtext').value, a: $('kqa').value, b: $('kqb').value, truth: $('kqtruth').value, policy: $('kqpol').value, say: $('kqsay').value });
+const qClear = () => { Q_ED = ''; ['kqtitle', 'kqtext', 'kqa', 'kqb', 'kqtruth', 'kqsay'].forEach((i) => { $(i).value = ''; }); $('kqpol').value = 'honest'; };
+$('kqsave').onclick = async () => { const r = await api('key/q/save', qForm(false)); if (r.error) return alert(r.error); qClear(); };
+$('kqnew').onclick = async () => { const r = await api('key/q/save', qForm(true)); if (r.error) return alert(r.error); qClear(); };
+$('kqcancel').onclick = qClear;
+$('kqend').onclick = () => api('key/q/end');
+$('krevt').onchange = () => api('key/settings', { revealTone: $('krevt').value });
+$('kall').onchange = () => api('key/settings', { replyAll: $('kall').checked });
+$('kopen').onchange = () => api('key/settings', { openKnowledge: $('kopen').checked });
+$('kconv').onchange = () => api('key/settings', { convert: $('kconv').checked });
+$('ktone').onchange = async () => { TONE_DIRTY = false; await api('key/tone', { id: $('ktone').value }); };
+$('ktprompt').oninput = () => { TONE_DIRTY = true; }; $('ktlabel').oninput = () => { TONE_DIRTY = true; };
+const kToneSave = async (asNew) => { const r = await api('key/tone/save', { id: KS.tone, label: $('ktlabel').value, prompt: $('ktprompt').value, asNew }); if (r.error) return alert(r.error); TONE_DIRTY = false; $('ktprompt').dataset.id = ''; };
+$('ktsave').onclick = () => kToneSave(false);
+$('ktnew').onclick = () => kToneSave(true);
+$('ktdel').onclick = async () => { if (!confirm('이 프리셋을 지울까요?')) return; const r = await api('key/tone/delete', { id: KS.tone }); if (r.error) alert(r.error); TONE_DIRTY = false; $('ktprompt').dataset.id = ''; };
+$('ktreset').onclick = async () => { if (!confirm('기본 프리셋으로 되돌릴까요? (고친 내용이 사라져요)')) return; await api('key/tone/reset', { id: KS.tone }); TONE_DIRTY = false; $('ktprompt').dataset.id = ''; };
+$('kauto').onchange = () => api('key/settings', { auto: $('kauto').checked });
+$('kdraft').onchange = () => api('key/settings', { draft: $('kdraft').checked });
+$('kstop').onclick = () => api('key/stop');
+$('krun').onclick = () => api('key/run');
+$('kmemosave').onclick = () => api('key/memo', { memo: $('kmemo').value });
+const kDirect = async (raw) => { const t = $('kdirect').value.trim(); if (!t) return; $('kdirect').value = ''; const r = await api('key/direct', { text: t, raw: raw === true }); if (r.error) { $('kdirect').value = t; alert(r.error); } };
+$('kdirectraw').onclick = () => kDirect(true);
+$('kdirectsend').onclick = kDirect;
+$('kdirect').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) kDirect(); };
+const kTest = async () => { const t = $('kttext').value.trim(); if (!t) return; $('kttext').value = ''; await api('key/test', { name: $('ktname').value, text: t }); };
+$('ktsend').onclick = kTest;
+$('kttext').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) kTest(); };
+$('ksetsave').onclick = () => api('key/settings', { tab: $('ktab').value, keyName: $('kkey').value, ignoreNames: $('kign').value, delayMin: $('kdmin').value, delayMax: $('kdmax').value, perMin: $('kpm').value, maxCalls: $('kmax').value, pauseText: $('kpause').value, pauseGap: $('kgap').value, banned: $('kban').value });
+$('kreset').onclick = () => { if (confirm('KEY의 대화 기록·요약·대기열을 지울까요? (모드·메모·설정은 유지)')) api('key/reset'); };
+setInterval(() => { if (MODE === 'key' && KS) renderKey(); }, 3000); // "몇 초 전" 표시 갱신

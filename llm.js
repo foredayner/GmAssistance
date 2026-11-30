@@ -14,7 +14,7 @@ const CS = require('./cases');
 const HDX = require('./handout');
 
 // ---------- 공통 ----------
-async function call(model, system, user, maxTokens, signal) {
+async function call(model, system, user, maxTokens, signal, extra) {
   // system: [{text, cache?}]. cache:true 인 블록까지의 앞부분이 프롬프트 캐시 대상이 된다.
   const sys = system.map((b) => (b.cache
     ? { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }
@@ -23,7 +23,7 @@ async function call(model, system, user, maxTokens, signal) {
   const res = await fetch(`${BASE}/v1/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system: sys, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, system: sys, messages: [{ role: 'user', content: user }], ...(extra || {}) }),
     signal,
   });
   if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text()}`);
@@ -1187,4 +1187,34 @@ async function freeRun(F) {
   };
 }
 
-module.exports = { twistOK, resolveQuestions, passageIndex, retrieve, freeRun, freePresets, freeMemes, flowBatch, read, write, compact, detectGM, assist, handoutBody, draftHandouts, analyzeSpeaker, structureScenario, structurePlan, mergeStruct, MOCK, READ_MODEL, WRITE_MODEL };
+// ---------- KEY(앱 AI): ccfolia 채팅에서 PL에게 직접 답하는 캐릭터 ----------
+// system: [{text, cache?}], user: 문자열. 글 한 덩어리(채팅에 그대로 보낼 말)를 돌려준다.
+const KEY_MODEL = process.env.KEY_MODEL || WRITE_MODEL;
+let KEY_THINK_OFF = process.env.KEY_THINKING !== 'on'; // 짧은 채팅 답에는 내부 추론이 필요 없고, 추론이 토큰 상한을 먼저 써 버리면 답이 잘리거나 비어서 끈다. 모델이 이 옵션을 거부하면 자동으로 옵션 없이 호출한다
+async function keyCall(system, user, maxTokens) {
+  if (KEY_THINK_OFF) {
+    try { return await call(KEY_MODEL, system, user, maxTokens, undefined, { thinking: { type: 'disabled' } }); }
+    catch (e) { if (/LLM 400/.test(e.message) && /thinking/i.test(e.message)) { KEY_THINK_OFF = false; console.error('KEY: 이 모델이 추론 끄기 옵션을 받지 않아 옵션 없이 호출합니다'); } else throw e; }
+  }
+  return call(KEY_MODEL, system, user, maxTokens);
+}
+async function keyRun({ system, user, maxTokens, rewrite }) {
+  if (MOCK) {
+    if (rewrite) { const t = `[목업 변환] ${String(user).replace(/<\/?변환대상>\n?/g, '').trim()}`; return { text: t, stop: 'end_turn', usage: mockUsage(system.map((b) => b.text).join('') + user, t) }; }
+    const lines = String(user).split('\n').filter((l) => /^[^\[].*: /.test(l) && !/\(너\): /.test(l));
+    const last = lines.length ? lines[lines.length - 1].replace(/^.*?: /, '') : '';
+    const text = /^\s*\(?(ㅋ|ㅎ)+/.test(last) ? '(무응답)' : `[목업 KEY] ${String(last).slice(0, 30)} …라고요? 내가 알아볼게요~`;
+    return { text, stop: 'end_turn', usage: mockUsage(system.map((b) => b.text).join('') + user, text) };
+  }
+  const r = await keyCall(system, user, maxTokens || 1500);
+  return { text: r.text, stop: r.stop, usage: r.usage };
+}
+async function keyCompact(prev, lines) {
+  const sys = [{ text: '너는 채팅 기록 요약기다. 이전 요약과 새 대화 줄을 합쳐, 앱 AI(KEY)가 앞으로 대화를 이어 가는 데 필요한 것만 6줄 이내로 요약한다. 참가자들이 KEY에게 물은 것, KEY가 한 약속·답, 참가자의 의심과 행동 방침을 남기고 잡담은 버린다. 게임·시나리오·GM·PL 같은 말은 쓰지 않는다. 요약문만 쓴다.' }];
+  const user = `[이전 요약]\n${prev || '(없음)'}\n[새 대화]\n${lines.join('\n')}`;
+  if (MOCK) { const t = ((prev ? prev + '\n' : '') + lines.slice(-3).join(' / ')).slice(-600); return { text: t, usage: mockUsage(user, t) }; }
+  const r = await call(READ_MODEL, sys, user, 500);
+  return { text: r.text.trim(), usage: r.usage };
+}
+
+module.exports = { keyRun, keyCompact, twistOK, resolveQuestions, passageIndex, retrieve, freeRun, freePresets, freeMemes, flowBatch, read, write, compact, detectGM, assist, handoutBody, draftHandouts, analyzeSpeaker, structureScenario, structurePlan, mergeStruct, MOCK, READ_MODEL, WRITE_MODEL };
