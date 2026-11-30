@@ -427,11 +427,12 @@ async function init() {
     m.text = f.text; if (f.raw) { m.raw = f.raw; m.fixed = { conf: f.conf }; } else { delete m.raw; delete m.fixed; }
     $('log').textContent = ''; S.log.forEach(addMsg);
   });
-  on('reader', (r) => { S.reader = r; renderReader(r); kKnown(); });
+  on('reader', (r) => { S.reader = r; renderReader(r); kKnown(); kScen(); });
   on('suggestions', (s) => { S.suggestions = s; renderCards(s); renderWhy(s); });
   on('skipped', renderSkipped);
   on('detect', (di) => { S.detectInfo = di; renderDetect(di); });
   on('ledger', (l) => { S.ledger = l; renderLedger(l); kKnown(); });
+  on('scenario', () => { kScen(); });
   on('hand', (v) => { S.hand = v; renderHand(); });
   on('scenehint', (h) => { S.sceneHint = h; renderSceneHint(h); });
   on('placehint', (h) => { S.placeHint = h; renderPlaceHint(h); });
@@ -1355,7 +1356,7 @@ $('setresetall').onclick = async () => {
 
 // ---------- KEY 앱 AI ----------
 let KS = null, TONE_DIRTY = false, INFO_ED = '', Q_ED = '', SC_DIRTY = false, SCO_DIRTY = false, SC_SHOWN = '';
-async function loadKey() { KS = await (await fetch('/api/key/state')).json(); renderKey(); }
+async function loadKey() { KS = await (await fetch('/api/key/state')).json(); renderKey(); kScen(); }
 function ago(t) { if (!t) return '없음'; const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + '초 전' : Math.round(s / 60) + '분 전'; }
 function renderKey() {
   if (!KS) return;
@@ -1372,6 +1373,7 @@ function renderKey() {
   (KS.modes || []).forEach((m) => { const on = !KS.paused && KS.mode === m.id; const b = el('button', on ? 'on' : '', `${on ? '● ' : ''}${m.num}. ${m.label}`); b.onclick = () => api('key/mode', { mode: m.id }); md.appendChild(b); });
   const pb = el('button', 'pause' + (KS.paused ? ' on' : ''), (KS.paused ? '● ' : '') + `${KS.pauseNum || 6}. 일시정지`); pb.onclick = () => api('key/mode', { mode: 5 }); md.appendChild(pb);
   $('kauto').checked = !!KS.auto; $('kdraft').checked = !!KS.draft;
+  $('kscl').checked = !!KS.scenLink; $('ksclbox').classList.toggle('hidden', !KS.scenLink);
   $('kgm').checked = !!KS.gmLink; $('kgmbox').classList.toggle('hidden', !KS.gmLink); $('kgmpre').textContent = KS.gmPreview || '(아직 넘길 내용이 없어요. 메인에서 사실이 확정되면 나타나요)';
   $('kopen').checked = !!(KS.settings && KS.settings.openKnowledge);
   if (document.activeElement !== $('krevt')) $('krevt').value = (KS.settings && KS.settings.revealTone) || 'keep';
@@ -1476,6 +1478,21 @@ $('ktdel').onclick = async () => { if (!confirm('이 프리셋을 지울까요?'
 $('ktreset').onclick = async () => { if (!confirm('기본 프리셋으로 되돌릴까요? (고친 내용이 사라져요)')) return; await api('key/tone/reset', { id: KS.tone }); TONE_DIRTY = false; $('ktprompt').dataset.id = ''; };
 $('kauto').onchange = () => api('key/settings', { auto: $('kauto').checked });
 $('kgm').onchange = () => api('key/settings', { gmLink: $('kgm').checked });
+$('kscl').onchange = async () => { await api('key/settings', { scenLink: $('kscl').checked }); kScen(); };
+$('ksclre').onclick = () => kScen();
+async function kScen() { // KEY가 아는 시나리오 정보 목록(항목별 숨기기)과 실제로 들어가는 글
+  if (MODE !== 'key' || !KS || !KS.scenLink) return;
+  let r; try { r = await (await fetch('/api/key/scen')).json(); } catch { return; }
+  const box = $('kscllist'); box.textContent = '';
+  if (!r.items.length) box.appendChild(el('div', 'muted small', 'GM 보조에 구조화된 시나리오가 없어요'));
+  r.items.forEach((it) => {
+    const row = el('div', 'kitem' + (it.hidden ? '' : ' open')); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!it.hidden; cb.title = '체크하면 KEY에게 숨겨요';
+    cb.onchange = async () => { await api('key/scen/hide', { key: it.key, hide: cb.checked }); kScen(); };
+    const lb = el('label', null); lb.appendChild(cb); lb.appendChild(document.createTextNode(` 숨기기 · [${it.kind}] ${it.label}${it.here ? ' (지금 여기)' : it.kind !== '사실' && !it.seen ? ' (아직 모름)' : ''}`));
+    row.appendChild(lb); box.appendChild(row);
+  });
+  $('ksclpre').textContent = r.text || '(지금 KEY에게 넘어가는 시나리오 정보가 없어요)';
+}
 async function kKnown() { if (MODE !== 'key' || !KS || !KS.gmLink) return; try { const r = await (await fetch('/api/key/known')).json(); KS.gmPreview = r.text; $('kgmpre').textContent = r.text || '(아직 넘길 내용이 없어요. 메인에서 사실이 확정되면 나타나요)'; } catch { /* 무시 */ } }
 $('kdraft').onchange = () => api('key/settings', { draft: $('kdraft').checked });
 $('kstop').onclick = () => api('key/stop');
