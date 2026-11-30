@@ -26,10 +26,10 @@ function packOf(id) { // 한 시나리오의 내용 = 공통 규칙(SHARED_KEYS�
   return out;
 }
 
-const DEFAULTS = { gmLink: false, scenLink: false, tab: '앱', keyName: 'KEY', ignoreNames: '', delayMin: 2, delayMax: 5, perMin: 6, maxCalls: 300, debounce: 1800, keep: 12, replyAll: true, convert: true, openKnowledge: false, banned: '', pauseText: 'error-333', pauseGap: 10, revealTone: 'keep' };
-const SCEN_SETTINGS = ['keyName', 'banned', 'revealTone', 'openKnowledge', 'gmLink', 'scenLink']; // 시나리오마다 따로 저장하는 설정(나머지 동작 설정은 공유)
+const DEFAULTS = { gmLink: false, scenLink: false, tab: '앱', keyName: 'KEY', ignoreNames: '', delayMin: 2, delayMax: 5, perMin: 6, maxCalls: 300, debounce: 1800, keep: 12, replyAll: true, convert: true, openKnowledge: false, banned: '', pauseText: 'error-333', pauseGap: 10, revealTone: 'keep', memeOn: false, memeGap: 30 };
+const SCEN_SETTINGS = ['keyName', 'banned', 'revealTone', 'openKnowledge', 'gmLink', 'scenLink', 'memeOn']; // 시나리오마다 따로 저장하는 설정(나머지 동작 설정은 공유)
 // 시나리오마다 따로 저장하는 상태: 대화 기억(로그·요약·메모), 모드, 말투, 은행, 대기열. 시나리오를 바꾸면 그 시나리오의 것만 불러온다
-const SCEN_STATE = ['mode', 'tone', 'toneEdits', 'customTones', 'commonEdit', 'openEdit', 'scenHide', 'scenShow', 'visited', 'lastErrAt', 'info', 'infoSeeded', 'questions', 'qSeeded', 'activeQ', 'paused', 'auto', 'draft', 'memo', 'summary', 'seq', 'answeredSeq', 'summarizedSeq', 'log', 'outbox', 'drafts', 'events', 'replies', 'calls'];
+const SCEN_STATE = ['mode', 'tone', 'toneEdits', 'customTones', 'commonEdit', 'openEdit', 'scenHide', 'scenShow', 'visited', 'lastErrAt', 'info', 'infoSeeded', 'questions', 'qSeeded', 'activeQ', 'paused', 'auto', 'draft', 'memo', 'summary', 'seq', 'answeredSeq', 'summarizedSeq', 'log', 'outbox', 'drafts', 'events', 'replies', 'calls', 'memeEdit'];
 const SKIP_TEXT = /^\s*[(（]?\s*무응답\s*[)）]?\s*$/;
 const crypto = require('crypto');
 const hkey = (t) => crypto.createHash('sha1').update(String(t)).digest('hex').slice(0, 12);
@@ -55,6 +55,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   const fresh = (id) => ({
     scenario: id || 'lab', mode: firstMode(id || 'lab'), tone: packOf(id || 'lab').defaultTone || 'normal', toneEdits: {}, customTones: [], commonEdit: '', openEdit: '', scenHide: [], scenShow: [], visited: { title: '', ids: [] }, lastErrAt: 0, info: [], infoSeeded: false, questions: [], qSeeded: false, activeQ: '', paused: false, auto: true, draft: false, memo: '', summary: '', seq: 0, answeredSeq: 0, summarizedSeq: 0,
     log: [], outbox: [], drafts: [], events: [], replies: [], calls: 0,
+    memeEdit: '', memeQ: [], lastMemeAt: 0, memeLink: { at: 0 }, memeTitles: [], // 짤: 화면에서 고친 목록(시나리오별 저장), 띄울 짤 대기열·마지막 시각·KEYMeme 연결 상태는 저장하지 않는다
     settings: { ...DEFAULTS }, usage: { n: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, ms: 0 }, link: { at: 0, input: false, tab: false, sent: 0 },
   });
   const readFile = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -175,8 +176,54 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   const dispNum = (id) => order().indexOf(Number(id)) + 1; // 화면에 보이는 모드 번호(내부 id와 다를 수 있다)
   const autoOn = () => !K.paused && K.auto && !isReveal(); // 정체 폭로와 일시정지에서는 자동 답변을 하지 않는다
   const activeQuestion = () => (K.questions || []).find((q) => q.id === K.activeQ) || null;
+
+  // ----- 짤(이미지 이모티콘): 답 끝의 [짤: 이름]을 떼어 내고, 그 글이 실제로 전송된 뒤에 방장 창(KEYMeme)이 띄우도록 대기열에 넣는다 -----
+  const memeNorm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+  const stripMemePre = (s) => String(s || '').replace(/^\s*[-*•·]\s*/, '').replace(/^\s*짤\s*[:：]\s*/, '').trim();
+  function parseMemeLine(l) { // "이름 - 쓸 상황" / "이름: 쓸 상황" / "이름 | 쓸 상황" / "이름"
+    const t = stripMemePre(l); if (!t) return null;
+    const m = t.match(/^(.*?)\s*(?:[:：|]|\s[-–—]\s)\s*(.*)$/);
+    const name = (m ? m[1] : t).trim().slice(0, 40), use = (m ? m[2] : '').trim().slice(0, 120);
+    return name ? { name, use } : null;
+  }
+  function memeList() { // 화면에서 고친 목록이 있으면 그것을, 없으면 팩의 memes를 쓴다(시나리오마다 따로)
+    const raw = String(K.memeEdit || '').trim();
+    const arr = raw ? raw.split(/\n+/).map(parseMemeLine).filter(Boolean)
+      : (Array.isArray(modes().memes) ? modes().memes : []).map((x) => ({ name: stripMemePre(x && x.name).slice(0, 40), use: String((x && x.use) || '').slice(0, 120) })).filter((x) => x.name);
+    return arr.slice(0, 40);
+  }
+  const memeText = () => memeList().map((m) => (m.use ? `${m.name} - ${m.use}` : m.name)).join('\n');
+  const memeOnNow = () => !!K.settings.memeOn && !isReveal() && memeList().length > 0;
+  function memeBlock() { // 프롬프트에 넣는 안내(바뀌지 않으므로 모드 블록 안에 넣어 캐시된다)
+    if (!memeOnNow()) return '';
+    return `[짤 사용] 아래 짤이 있다. 어울리는 순간에만 <답> 안의 문장 맨 끝에 [짤: 이름]을 한 번 붙일 수 있다. 짤은 글자가 아니라 그림으로 따로 뜬다.\n- 대부분의 답에는 붙이지 않는다. 대여섯 번에 한 번 정도, 감정이나 상황이 분명할 때만 쓴다.\n- 목록에 있는 이름만 그대로 쓴다. 짤의 이름이나 짤을 쓴다는 말은 글로 하지 않는다.\n${memeList().map((m) => `- ${m.name}${m.use ? `: ${m.use}` : ''}`).join('\n')}`;
+  }
+  const MEME_RE = /\[\s*짤\s*[:：]\s*([^\]\n]{1,40}?)\s*\]/g;
+  function splitMeme(text) { // 답에서 [짤: 이름] 태그를 모두 떼어 낸다(채팅에는 태그가 절대 남지 않는다). 목록에 있는 이름이면 meme으로 돌려준다
+    const t = String(text || ''), names = [];
+    if (!/\[\s*짤\s*[:：]/.test(t)) return { text: t, meme: '' };
+    const out = t.replace(MEME_RE, (_, n) => { names.push(n); return ' '; }).replace(/\[\s*짤\s*[:：][^\]]*$/, '').replace(/[ \t]{2,}/g, ' ').trim(); // 닫히지 않은 태그(끊김)도 지운다
+    let meme = '';
+    if (memeOnNow()) {
+      for (const n of names) { const hit = memeList().find((m) => memeNorm(m.name) === memeNorm(n)); if (hit) { meme = hit.name; break; } }
+      if (names.length && !meme) event(`목록에 없는 짤 태그를 지웠어요: ${names[0]}`, true);
+    }
+    return { text: out, meme };
+  }
+  function queueMeme(name, force) { // 글이 전송된 직후 부른다. force(시험)가 아니면 사용 설정·최소 간격을 따른다
+    const now = Date.now();
+    if (K.paused) return false;
+    if (!force) {
+      if (!memeOnNow()) return false;
+      if (now - (K.lastMemeAt || 0) < num(K.settings.memeGap, 0, 3600, 30) * 1000) { event(`짤 간격 안이라 건너뛰었어요: ${name}`); return false; }
+    }
+    K.memeQ.push({ id: newId(), name, at: now }); if (K.memeQ.length > 5) K.memeQ.shift();
+    K.lastMemeAt = now; event(`짤 대기: ${name}`);
+    return true;
+  }
+
   function cancelPending(kinds) { // 곧 나갈 자동 답변·초안을 모두 거둔다
-    clearTimeout(timer); again = false; gen++;
+    clearTimeout(timer); again = false; gen++; K.memeQ = []; // 띄우려던 짤도 함께 거둔다
     for (const o of K.outbox) if ((o.state === 'queued' || o.state === 'sending') && (!kinds || kinds.includes(o.kind))) o.state = 'canceled';
     K.drafts = [];
   }
@@ -193,6 +240,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
       pauseDefault: d.pauseError || 'error-333', bannedDefault: d.banned || '',
       modes: order().map((id, i) => ({ id, num: i + 1, label: mdef()[id].label || '' })), pauseNum: order().length + 1, reveal: isReveal(), bank: isBank(),
       info: K.info, questions: K.questions, activeQ: K.activeQ,
+      memeText: memeText(), memeEdited: !!(K.memeEdit || '').trim(), memes: memeList(), memeLink: K.memeLink, memeTitles: K.memeTitles, memeQueued: (K.memeQ || []).length,
       fixed: (d.fixed || []).map((f) => ({ id: f.id, label: f.label, text: f.text })),
       log: K.log.slice(-60), outbox: K.outbox.slice(-12), drafts: K.drafts, events: K.events.slice(-12),
     };
@@ -216,6 +264,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
     }
     let modeText = open ? '' : `[현재 단계: ${m.label || n}]\n${body}`;
     if (!m.standalone || K.settings.revealTone !== 'own') { const t = toneNow(); modeText += `${modeText ? '\n\n' : ''}[말투 프리셋: ${t.label}]\n${d.toneRule || ''}\n${tonePrompt(t, open)}`; } // 정체 폭로는 '니알라토텝 고유' 설정일 때만 프리셋을 붙이지 않는다
+    { const mb = memeBlock(); if (mb && !m.standalone) modeText += `${modeText ? '\n\n' : ''}${mb}`; } // 짤 목록은 바뀌지 않으므로 같은 캐시 블록에 넣는다(캐시 구간을 늘리지 않는다)
     blocks.push({ text: modeText, cache: true });
     const world = scenBlock(); if (world.fixed) blocks.push({ text: world.fixed, cache: true }); // 장면이 바뀔 때만 바뀌므로 캐시(앞의 블록 캐시는 그대로 산다)
     if (m.bank) { // 1-2일차: 바뀌는 내용(공개한 정보, 출제된 질문)은 캐시 밖에 둔다
@@ -249,7 +298,13 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
     }
     return '';
   }
-  function extractAnswer(raw) { // 모델이 <답>…</답> 안에 쓴 최종 문장만 꺼낸다. 태그 밖의 생각·설명은 버린다
+  function extractAnswer(raw) { // 최종 문장을 꺼내고, 끝의 [짤: 이름] 태그는 떼어 meme으로 돌려준다(태그는 어떤 경우에도 채팅 글에 남지 않는다)
+    const r = extractRaw(raw);
+    if (!r.text) return r;
+    const sp = splitMeme(r.text);
+    return { ...r, text: sp.text, meme: sp.meme };
+  }
+  function extractRaw(raw) { // 모델이 <답>…</답> 안에 쓴 최종 문장만 꺼낸다. 태그 밖의 생각·설명은 버린다
     const t = String(raw || '');
     const all = Array.from(t.matchAll(/<답>([\s\S]*?)<\/답>/g)).map((m) => m[1].trim()).filter(Boolean);
     if (all.length) return { text: all[all.length - 1], tagged: true };
@@ -363,7 +418,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
       }
       if (SKIP_TEXT.test(r.text) || SKIP_TEXT.test(text)) event('KEY가 응답하지 않기로 했어요((무응답) 선택)');
       else if (K.draft) { K.drafts.push({ id: newId(), text, at: Date.now() }); if (K.drafts.length > 8) K.drafts.shift(); event('초안을 만들었어요 (보내기 전 확인)'); }
-      else enqueue(text, 'reply', true, maxLen);
+      else enqueue(text, 'reply', true, maxLen, ex.meme);
     } catch (e) { console.error('KEY 실패:', e.message); if (g === gen) { event('답 만들기 실패: ' + String(e.message).slice(0, 120), true); K.answeredSeq = Math.max(K.answeredSeq, target); } }
     busy = false; push();
     compactMaybe();
@@ -387,10 +442,10 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   }
 
   // ----- 보낼 글 대기열 -----
-  function enqueue(text, kind, delayed, maxLen) {
+  function enqueue(text, kind, delayed, maxLen, meme) { // meme: 자동 답변(reply)에만 붙는 짤 이름. 글이 전송된 뒤에 띄운다
     const S = K.settings, lo = num(S.delayMin, 0, 30, 2), hi = Math.max(lo, num(S.delayMax, 0, 60, 5));
     const wait = delayed ? Math.round((lo + Math.random() * (hi - lo)) * 1000) : 0;
-    K.outbox.push({ id: newId(), text: clean(text, maxLen || (kind === 'question' ? 700 : 400)), kind, state: 'queued', tries: 0, at: Date.now(), sendAt: Date.now() + wait });
+    K.outbox.push({ id: newId(), text: clean(text, maxLen || (kind === 'question' ? 700 : 400)), kind, state: 'queued', tries: 0, at: Date.now(), sendAt: Date.now() + wait, ...(kind === 'reply' && meme ? { meme } : {}) });
     if (K.outbox.length > 80) K.outbox.splice(0, K.outbox.length - 80);
   }
   function takeDue() { // 유저스크립트가 가져갈 다음 글(한 번에 하나)
@@ -425,6 +480,13 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   const rd = (req) => new Promise((ok) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch { ok({}); } }); });
   const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(o)); };
   const okTok = (req) => req.headers['x-gm-token'] === token;
+  const userScript = (req, res, file) => { // 서버 주소·토큰을 채워 유저스크립트로 내려 준다
+    const base = `http://${req.headers.host || 'localhost:3000'}`;
+    let host = 'localhost'; try { host = new URL(base).hostname; } catch { /* 기본값 */ }
+    const tpl = fs.readFileSync(path.join(__dirname, 'tools', file), 'utf8');
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(tpl.replace(/__BASE__/g, base).replace(/__TOKEN__/g, token).replace(/__HOST__/g, host));
+  };
 
   const routes = {
     // --- 새 유저스크립트가 쓰는 경로 (토큰 필요) ---
@@ -448,16 +510,32 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
       if (!okTok(req)) return json(res, 401, { error: 'token' });
       const b = await rd(req), o = K.outbox.find((x) => x.id === b.id);
       if (!o) return json(res, 404, { error: 'none' });
-      if (b.ok) { o.state = 'sent'; o.sentAt = Date.now(); if (o.kind === 'error') K.lastErrAt = Date.now(); else if (!K.log.slice(-8).some((x) => x.role === 'key' && x.text === o.text && Date.now() - x.at < 30000)) addLog('key', keyName(), o.text); } // 사이트에서 먼저 되돌아온 같은 줄이 있으면 또 기록하지 않는다
+      if (b.ok) { o.state = 'sent'; o.sentAt = Date.now(); if (o.meme) { queueMeme(o.meme); o.meme = ''; } if (o.kind === 'error') K.lastErrAt = Date.now(); else if (!K.log.slice(-8).some((x) => x.role === 'key' && x.text === o.text && Date.now() - x.at < 30000)) addLog('key', keyName(), o.text); } // 사이트에서 먼저 되돌아온 같은 줄이 있으면 또 기록하지 않는다
       else { o.tries++; o.state = o.tries >= 3 ? 'failed' : 'queued'; o.sendAt = Date.now() + 2000; event('전송 실패: ' + String(b.error || '').slice(0, 80), o.state === 'failed'); }
       push(); json(res, 200, { ok: true });
     },
-    'GET /ingest/key-ai.user.js': async (req, res) => {
-      const base = `http://${req.headers.host || 'localhost:3000'}`;
-      let host = 'localhost'; try { host = new URL(base).hostname; } catch { /* 기본값 */ }
-      const tpl = fs.readFileSync(path.join(__dirname, 'tools', 'keyscript.tpl.js'), 'utf8');
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(tpl.replace(/__BASE__/g, base).replace(/__TOKEN__/g, token).replace(/__HOST__/g, host));
+    'GET /ingest/key-ai.user.js': async (req, res) => userScript(req, res, 'keyscript.tpl.js'),
+    'GET /ingest/keymeme.user.js': async (req, res) => userScript(req, res, 'keymeme.tpl.js'), // 방장(MAIN) 창에 설치: 짤 스크린을 켜고 끈다
+    // --- 방장 창의 KEYMeme가 쓰는 경로 (토큰 필요) ---
+    'GET /api/key/ext/meme': async (req, res) => { // 주기적으로 물어본다: 띄울 짤이 있으면 하나 준다
+      if (!okTok(req)) return json(res, 401, { error: 'token' });
+      const q = new URL(req.url, 'http://x').searchParams, now = Date.now(), was = !!(K.memeLink && K.memeLink.at && now - K.memeLink.at < 8000);
+      K.memeLink = { at: now, list: q.get('list') === '1', n: Number(q.get('n')) || 0 };
+      K.memeQ = (K.memeQ || []).filter((x) => now - x.at < 60000); // 1분 넘게 묵은 짤은 버린다(말과 어긋나므로)
+      const it = K.paused || q.get('hold') === '1' ? null : (K.memeQ.shift() || null); // KEYMeme가 일시정지(hold)면 짤을 내주지 않고 신호만 받는다
+      if (it || !was) push();
+      json(res, 200, { item: it ? { id: it.id, name: it.name } : null });
+    },
+    'POST /api/key/ext/meme-ack': async (req, res) => {
+      if (!okTok(req)) return json(res, 401, { error: 'token' });
+      const b = await rd(req), n = String(b.name || '').slice(0, 40);
+      if (b.ok) event(`짤 띄움: ${n}`); else event(`짤 띄우기 실패(${n}): ${String(b.error || '').slice(0, 80)}`, true);
+      push(); json(res, 200, { ok: true });
+    },
+    'POST /api/key/ext/meme-titles': async (req, res) => { // 방의 스크린 패널 중 짤 이름을 알려 준다(목록을 만들 때 참고)
+      if (!okTok(req)) return json(res, 401, { error: 'token' });
+      const b = await rd(req); K.memeTitles = (Array.isArray(b.titles) ? b.titles : []).map((t) => String(t).slice(0, 40)).filter(Boolean).slice(0, 60);
+      push(); json(res, 200, { ok: true });
     },
 
     // --- 조작판 화면이 쓰는 경로 ---
@@ -506,8 +584,23 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
       if (b.pauseGap != null) S.pauseGap = num(b.pauseGap, 1, 300, S.pauseGap);
       if (b.revealTone != null) S.revealTone = b.revealTone === 'own' ? 'own' : 'keep';
       if (b.scenLink != null) { S.scenLink = !!b.scenLink; event(S.scenLink ? '시나리오 정보 연동: 켬 (GM 보조 시나리오의 공개 정보를 KEY가 알아요)' : '시나리오 정보 연동: 끔'); }
+      if (b.memeOn != null) { S.memeOn = !!b.memeOn; if (!S.memeOn) K.memeQ = []; event(S.memeOn ? '짤 사용: 켬 (방장 창에 KEYMeme가 있어야 떠요)' : '짤 사용: 끔'); }
+      if (b.memeGap != null) S.memeGap = num(b.memeGap, 0, 3600, S.memeGap);
       if (b.gmLink != null) { S.gmLink = !!b.gmLink; event(S.gmLink ? '진행 내용 연동: 켬 (메인의 확정 사실·위치·상황을 KEY가 알아요)' : '진행 내용 연동: 끔'); }
       push(); json(res, 200, { ok: true });
+    },
+    'POST /api/key/memes/save': async (req, res) => { // 지금 시나리오의 짤 목록을 고치거나(reset이면) 팩 원본으로 되돌린다
+      const b = await rd(req);
+      if (b.scenario && safeId(b.scenario) !== K.scenario) return json(res, 409, { error: '그사이 다른 시나리오가 불러와져서 저장하지 않았어요' });
+      if (b.reset) { K.memeEdit = ''; event('짤 목록을 팩 원본으로 되돌렸어요'); }
+      else { K.memeEdit = String(b.text || '').slice(0, 3000); event(K.memeEdit.trim() ? '짤 목록을 저장했어요' : '짤 목록을 비워서 팩 원본을 써요'); }
+      push(); json(res, 200, { ok: true });
+    },
+    'POST /api/key/meme/show': async (req, res) => { // 시험: 사용 설정·최소 간격과 상관없이 지금 띄운다
+      const b = await rd(req), n = String(b.name || '').trim().slice(0, 40);
+      if (!n) return json(res, 400, { error: 'empty' });
+      if (K.paused) return json(res, 409, { error: '일시정지 중에는 띄울 수 없어요' });
+      queueMeme(n, true); push(); json(res, 200, { ok: true });
     },
     'POST /api/key/memo': async (req, res) => { const b = await rd(req); K.memo = String(b.memo || '').slice(0, 2000); push(); json(res, 200, { ok: true }); },
     'POST /api/key/direct': async (req, res) => { // GM이 KEY 이름으로 직접 보낸다(현재 말투 프리셋으로 변환해서; raw면 원문 그대로)
@@ -633,7 +726,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
       push(); json(res, 200, { ok: true });
     },
     'POST /api/key/reset': async (req, res) => {
-      const keep = { scenario: K.scenario, settings: K.settings, usage: K.usage, link: K.link, mode: K.mode, memo: K.memo, draft: K.draft, tone: K.tone, toneEdits: K.toneEdits, customTones: K.customTones, commonEdit: K.commonEdit, openEdit: K.openEdit, info: K.info, infoSeeded: K.infoSeeded, questions: K.questions, qSeeded: K.qSeeded, activeQ: K.activeQ };
+      const keep = { scenario: K.scenario, settings: K.settings, usage: K.usage, link: K.link, mode: K.mode, memo: K.memo, draft: K.draft, tone: K.tone, toneEdits: K.toneEdits, customTones: K.customTones, commonEdit: K.commonEdit, openEdit: K.openEdit, info: K.info, infoSeeded: K.infoSeeded, questions: K.questions, qSeeded: K.qSeeded, activeQ: K.activeQ, memeEdit: K.memeEdit };
       Object.assign(K, fresh(K.scenario), keep); busy = false; again = false; clearTimeout(timer); recent.clear(); event('대화 기록을 비웠어요'); push(); json(res, 200, { ok: true });
     },
   };

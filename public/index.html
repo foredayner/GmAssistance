@@ -70,6 +70,13 @@
       <pre id="ksclpre" class="muted small" style="white-space:pre-wrap;margin:4px 0"></pre>
     </details>
     <details id="kgmbox"><summary class="muted small">지금 KEY에게 넘어가는 진행 내용 보기</summary><pre id="kgmpre" class="muted small" style="white-space:pre-wrap;margin:4px 0"></pre></details>
+    <div class="row2"><label title="켜면 KEY가 어울릴 때 답 끝에 짤을 붙이고, 그 글이 올라간 직후 방장 창의 KEYMeme가 짤 스크린을 잠깐 띄웁니다. 자동 답변에만 붙고, 직접 보내기·고정 문구에는 붙지 않아요. 시나리오마다 따로 켜고 꺼요"><input type="checkbox" id="kmeme"> 짤 사용</label><label>최소 간격 <input id="kmgap" type="number" min="0" style="max-width:60px">초</label><span class="muted small">방장 창에 KEYMeme 필요</span></div>
+    <details id="kmbox"><summary class="muted small">짤 목록 (이름 - 쓸 상황) <span id="kmtag"></span></summary>
+      <textarea id="kmtext" rows="5" placeholder="한 줄에 하나: 이름 - 쓸 상황&#10;예) 당황 - 어이없거나 난처할 때&#10;이름은 방의 스크린 패널 제목 '짤:이름'과 같아야 해요"></textarea>
+      <div class="row2"><button id="kmsave">짤 목록 저장</button><button id="kmreset" class="ghost">팩 원본으로</button><button id="kmfill" class="ghost">방의 짤 패널 이름 넣기</button></div>
+      <div id="kmlist" class="row2"></div>
+      <div id="kmlink" class="muted small"></div>
+    </details>
     <div class="row2"><label><input type="checkbox" id="kauto"> 자동 응답</label><label title="켜면 답을 바로 보내지 않고 아래에 초안으로 보여 줍니다(리허설용)"><input type="checkbox" id="kdraft"> 초안만(자동 송출 안 함)</label><button id="kstop" class="danger">⛔ 즉시 정지</button></div>
     <div id="klink" class="muted small"></div>
     <div id="knote" class="muted small"></div>
@@ -144,6 +151,7 @@
     </div>
     <div class="row2"><button id="ksetsave">설정 저장</button><button id="kreset" class="ghost">대화 초기화</button></div>
     <div class="muted small" style="margin-top:8px">AI 전용 브라우저 프로필에 설치: <a href="/ingest/key-ai.user.js" target="_blank">KEY 유저스크립트 설치</a> (Tampermonkey 필요). 그 프로필에서 ccfolia 방에 들어가 채팅 이름을 KEY로 두고 "앱" 탭을 선택해 두세요.</div>
+    <div class="muted small" style="margin-top:4px">짤을 쓰려면 <b>방장(MAIN) 창</b>에도 설치: <a href="/ingest/keymeme.user.js" target="_blank">KEYMeme 유저스크립트 설치</a>. 방의 스크린 패널 제목을 <code>짤:이름</code>으로 만들어 두세요(예: 짤:당황).</div>
   </section>
 </main>
 <main id="tab-free" class="hidden">

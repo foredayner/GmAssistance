@@ -1355,7 +1355,7 @@ $('setresetall').onclick = async () => {
 
 
 // ---------- KEY 앱 AI ----------
-let KS = null, TONE_DIRTY = false, INFO_ED = '', Q_ED = '', SC_DIRTY = false, SCO_DIRTY = false, SC_SHOWN = '';
+let KS = null, TONE_DIRTY = false, INFO_ED = '', Q_ED = '', SC_DIRTY = false, SCO_DIRTY = false, SC_SHOWN = '', MEME_DIRTY = false;
 async function loadKey() { KS = await (await fetch('/api/key/state')).json(); renderKey(); kScen(); }
 function ago(t) { if (!t) return '없음'; const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + '초 전' : Math.round(s / 60) + '분 전'; }
 function renderKey() {
@@ -1364,7 +1364,7 @@ function renderKey() {
     $('kscentag').textContent = KS.scenarioPromptEdited ? '설정 프롬프트: 수정됨' : '설정 프롬프트: 팩 원본';
     $('kscreset').disabled = !KS.scenarioPromptEdited;
     const pe = $('kscprompt');
-    if (SC_SHOWN !== KS.scenario) { SC_DIRTY = false; SCO_DIRTY = false; SC_SHOWN = KS.scenario; } // 다른 시나리오를 불러오면 편집 중이던 글은 버린다(섞이지 않게)
+    if (SC_SHOWN !== KS.scenario) { SC_DIRTY = false; SCO_DIRTY = false; MEME_DIRTY = false; SC_SHOWN = KS.scenario; } // 다른 시나리오를 불러오면 편집 중이던 글은 버린다(섞이지 않게)
     if (!SC_DIRTY && document.activeElement !== pe) pe.value = KS.scenarioPrompt || '';
     const po = $('kscoprompt'); $('kscotag').textContent = KS.scenarioOpenEdited ? '(수정됨)' : ''; $('kscoreset').disabled = !KS.scenarioOpenEdited;
     if (!SCO_DIRTY && document.activeElement !== po) po.value = KS.scenarioOpenPrompt || ''; }
@@ -1376,6 +1376,15 @@ function renderKey() {
   $('kscl').checked = !!KS.scenLink; $('ksclbox').classList.toggle('hidden', !KS.scenLink);
   $('kgm').checked = !!KS.gmLink; $('kgmbox').classList.toggle('hidden', !KS.gmLink); $('kgmpre').textContent = KS.gmPreview || '(아직 넘길 내용이 없어요. 메인에서 사실이 확정되면 나타나요)';
   $('kopen').checked = !!(KS.settings && KS.settings.openKnowledge);
+  { const S = KS.settings || {}; $('kmeme').checked = !!S.memeOn; $('kmbox').classList.toggle('hidden', !S.memeOn);
+    if (document.activeElement !== $('kmgap')) $('kmgap').value = S.memeGap != null ? S.memeGap : 30;
+    $('kmtag').textContent = KS.memeEdited ? '(수정됨)' : '(팩 원본)'; $('kmreset').disabled = !KS.memeEdited;
+    const mt = $('kmtext'); if (!MEME_DIRTY && document.activeElement !== mt) mt.value = KS.memeText || '';
+    const ml = $('kmlist'); ml.textContent = '';
+    (KS.memes || []).forEach((m) => { const b = el('button', 'ghost', '▶ ' + m.name); b.title = '시험: 지금 방장 창에 이 짤을 띄웁니다(사용 설정·간격과 상관없이)'; b.onclick = async () => { const r = await api('key/meme/show', { name: m.name }); if (r.error) alert(r.error); }; ml.appendChild(b); });
+    const lk = KS.memeLink || {}, ok = lk.at && Date.now() - lk.at < 8000;
+    $('kmlink').replaceChildren(el('span', ok ? 'kok' : 'kwarn', ok ? '● KEYMeme 연결됨' : '● KEYMeme 신호 없음'),
+      document.createTextNode(` · 마지막 신호 ${ago(lk.at)} · 스크린 목록 ${lk.list ? '열림' : '닫힘'} · 짤 패널 ${lk.n || 0}개${KS.memeQueued ? ` · 대기 ${KS.memeQueued}개` : ''}${(KS.memeTitles || []).length ? ` · 방의 짤 이름: ${KS.memeTitles.join(', ')}` : ''}`)); }
   if (document.activeElement !== $('krevt')) $('krevt').value = (KS.settings && KS.settings.revealTone) || 'keep';
   $('kall').checked = !!(KS.settings && KS.settings.replyAll); $('kconv').checked = !!(KS.settings && KS.settings.convert);
   $('knote').textContent = KS.settings && KS.settings.openKnowledge && !KS.paused && !KS.reveal && !KS.bank ? `일반 지식 답변 허용 중: 이곳의 일에는 답하지 않아요. 말투: ${KS.toneLabel}` : KS.paused ? `일시정지 중: 발언에 ${(KS.settings && KS.settings.pauseText) || 'error-333'}만 보내고, 직접 보내기는 막혀 있어요.` : KS.reveal ? `정체 폭로: 자동 답변이 멈춰 있어요. 직접 보내기는 ${(KS.settings && KS.settings.revealTone === 'own') ? '니알라토텝 고유' : '선택한 프리셋'} 말투로 변환돼요.` : KS.bank ? `1-2일차: 정보 ${(KS.info || []).filter((x) => x.open).length}/${(KS.info || []).length}개 공개${KS.activeQ ? ' · 질문 출제 중' : ''} · 말투: ${KS.toneLabel}` : `말투: ${KS.toneLabel}`;
@@ -1467,6 +1476,17 @@ $('kscoreset').onclick = async () => { if (!confirm('일반 지식용 설정 프
 $('kscsave').onclick = async () => { const sid = KS.scenario; if (SC_SHOWN !== sid) return; const r = await api('key/scenario/prompt', { scenario: sid, prompt: $('kscprompt').value }); if (r.error) return alert(r.error); SC_DIRTY = false; };
 $('kscreset').onclick = async () => { if (!confirm('설정 프롬프트를 팩 원본으로 되돌릴까요? (고친 내용이 사라져요)')) return; SC_DIRTY = false; const r = await api('key/scenario/prompt', { scenario: KS.scenario, reset: true }); if (r.error) alert(r.error); };
 $('krevt').onchange = () => api('key/settings', { revealTone: $('krevt').value });
+$('kmeme').onchange = () => api('key/settings', { memeOn: $('kmeme').checked });
+$('kmgap').onchange = () => api('key/settings', { memeGap: $('kmgap').value });
+$('kmtext').oninput = () => { MEME_DIRTY = true; };
+$('kmsave').onclick = async () => { const sid = KS.scenario; if (SC_SHOWN !== sid) return; const r = await api('key/memes/save', { scenario: sid, text: $('kmtext').value }); if (r.error) return alert(r.error); MEME_DIRTY = false; };
+$('kmreset').onclick = async () => { if (!confirm('짤 목록을 팩 원본으로 되돌릴까요? (고친 내용이 사라져요)')) return; MEME_DIRTY = false; const r = await api('key/memes/save', { scenario: KS.scenario, reset: true }); if (r.error) alert(r.error); };
+$('kmfill').onclick = () => { // 방의 짤 패널 이름 중 목록에 없는 것을 줄로 덧붙인다(쓸 상황은 직접 적는다)
+  const have = new Set($('kmtext').value.split('\n').map((l) => l.split(/\s[-–—]\s|[:：|]/)[0].trim().toLowerCase()).filter(Boolean));
+  const add = (KS.memeTitles || []).filter((n) => !have.has(String(n).trim().toLowerCase()));
+  if (!add.length) return alert('덧붙일 새 이름이 없어요(KEYMeme가 연결돼 있고 스크린 목록이 열려 있어야 이름을 읽어요)');
+  const cur = $('kmtext').value.replace(/\s+$/, ''); $('kmtext').value = (cur ? cur + '\n' : '') + add.map((n) => n + ' - ').join('\n'); MEME_DIRTY = true;
+};
 $('kall').onchange = () => api('key/settings', { replyAll: $('kall').checked });
 $('kopen').onchange = () => api('key/settings', { openKnowledge: $('kopen').checked });
 $('kconv').onchange = () => api('key/settings', { convert: $('kconv').checked });
