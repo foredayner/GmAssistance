@@ -138,8 +138,8 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
     if (!K.settings.gmLink || typeof gm !== 'function') return '';
     let st = null; try { st = gm(); } catch { st = null; }
     if (!st) return '';
-    const facts = (st.ledger || []).filter((f) => f && f.status === 'confirmed' && String(f.text || '').trim()).map((f) => `- ${String(f.text).trim().slice(0, 200)}`).slice(-60);
-    const r = st.reader || {}, where = String(r.where || '').trim(), sit = String(r.situation || '').trim();
+    const facts = (st.ledger || []).filter((f) => f && f.status === 'confirmed' && String(f.text || '').trim()).map((f) => `- ${meta(String(f.text).slice(0, 200))}`).slice(-60);
+    const r = st.reader || {}, where = meta(r.where), sit = meta(r.situation); // GM용 낱말(PL·PC)은 '일행'으로
     if (!facts.length && !where && !sit) return '';
     return ['[네가 지금까지 보고 들은 것] 일행과 함께 다니며 직접 보고 들은 것이다. 묻는 말에 필요할 때만 자연스럽게 쓰고 목록을 그대로 읊지 않는다. 여기에 없는 일은 지어내지 않는다.',
       `현재 위치: ${where || '(알 수 없음)'}`, `지금 상황: ${sit || '(알 수 없음)'}`, `확정된 사실:\n${facts.join('\n') || '(아직 없음)'}`].join('\n');
