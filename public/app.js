@@ -427,11 +427,11 @@ async function init() {
     m.text = f.text; if (f.raw) { m.raw = f.raw; m.fixed = { conf: f.conf }; } else { delete m.raw; delete m.fixed; }
     $('log').textContent = ''; S.log.forEach(addMsg);
   });
-  on('reader', (r) => { S.reader = r; renderReader(r); });
+  on('reader', (r) => { S.reader = r; renderReader(r); kKnown(); });
   on('suggestions', (s) => { S.suggestions = s; renderCards(s); renderWhy(s); });
   on('skipped', renderSkipped);
   on('detect', (di) => { S.detectInfo = di; renderDetect(di); });
-  on('ledger', (l) => { S.ledger = l; renderLedger(l); });
+  on('ledger', (l) => { S.ledger = l; renderLedger(l); kKnown(); });
   on('hand', (v) => { S.hand = v; renderHand(); });
   on('scenehint', (h) => { S.sceneHint = h; renderSceneHint(h); });
   on('placehint', (h) => { S.placeHint = h; renderPlaceHint(h); });
@@ -1372,6 +1372,7 @@ function renderKey() {
   (KS.modes || []).forEach((m) => { const on = !KS.paused && KS.mode === m.id; const b = el('button', on ? 'on' : '', `${on ? '● ' : ''}${m.num}. ${m.label}`); b.onclick = () => api('key/mode', { mode: m.id }); md.appendChild(b); });
   const pb = el('button', 'pause' + (KS.paused ? ' on' : ''), (KS.paused ? '● ' : '') + `${KS.pauseNum || 6}. 일시정지`); pb.onclick = () => api('key/mode', { mode: 5 }); md.appendChild(pb);
   $('kauto').checked = !!KS.auto; $('kdraft').checked = !!KS.draft;
+  $('kgm').checked = !!KS.gmLink; $('kgmbox').classList.toggle('hidden', !KS.gmLink); $('kgmpre').textContent = KS.gmPreview || '(아직 넘길 내용이 없어요. 메인에서 사실이 확정되면 나타나요)';
   $('kopen').checked = !!(KS.settings && KS.settings.openKnowledge);
   if (document.activeElement !== $('krevt')) $('krevt').value = (KS.settings && KS.settings.revealTone) || 'keep';
   $('kall').checked = !!(KS.settings && KS.settings.replyAll); $('kconv').checked = !!(KS.settings && KS.settings.convert);
@@ -1474,6 +1475,8 @@ $('ktnew').onclick = () => kToneSave(true);
 $('ktdel').onclick = async () => { if (!confirm('이 프리셋을 지울까요?')) return; const r = await api('key/tone/delete', { id: KS.tone }); if (r.error) alert(r.error); TONE_DIRTY = false; $('ktprompt').dataset.id = ''; };
 $('ktreset').onclick = async () => { if (!confirm('기본 프리셋으로 되돌릴까요? (고친 내용이 사라져요)')) return; await api('key/tone/reset', { id: KS.tone }); TONE_DIRTY = false; $('ktprompt').dataset.id = ''; };
 $('kauto').onchange = () => api('key/settings', { auto: $('kauto').checked });
+$('kgm').onchange = () => api('key/settings', { gmLink: $('kgm').checked });
+async function kKnown() { if (MODE !== 'key' || !KS || !KS.gmLink) return; try { const r = await (await fetch('/api/key/known')).json(); KS.gmPreview = r.text; $('kgmpre').textContent = r.text || '(아직 넘길 내용이 없어요. 메인에서 사실이 확정되면 나타나요)'; } catch { /* 무시 */ } }
 $('kdraft').onchange = () => api('key/settings', { draft: $('kdraft').checked });
 $('kstop').onclick = () => api('key/stop');
 $('krun').onclick = () => api('key/run');

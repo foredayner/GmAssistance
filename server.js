@@ -980,7 +980,7 @@ function structPartial() { // 끝난 조각까지 합친 초안
 
 let appMode = 'gm'; // 지금 화면의 모드: 음성 봇/외부 입력이 어디로 들어갈지 정한다 (gm | free | log)
 const FREE = require('./free').create({ dir: DATA_DIR, L, broadcast, applyFixes, markChecked, newMsgId });
-const KEY = require('./key').create({ dir: DATA_DIR, L, broadcast, newId: newMsgId, token: INGEST_TOKEN }); // KEY(앱 AI): ccfolia 앱 탭에서 PL에게 직접 답한다(진행 탭과 별개)
+const KEY = require('./key').create({ dir: DATA_DIR, L, broadcast, newId: newMsgId, token: INGEST_TOKEN, gm: () => state }); // KEY(앱 AI): ccfolia 앱 탭에서 PL에게 직접 답한다(진행 탭과 별개)
 const routes = {
   ...FREE.routes,
   ...KEY.routes,
