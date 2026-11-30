@@ -1354,11 +1354,20 @@ $('setresetall').onclick = async () => {
 
 
 // ---------- KEY 앱 AI ----------
-let KS = null, TONE_DIRTY = false, INFO_ED = '', Q_ED = '';
+let KS = null, TONE_DIRTY = false, INFO_ED = '', Q_ED = '', SC_DIRTY = false, SCO_DIRTY = false, SC_SHOWN = '';
 async function loadKey() { KS = await (await fetch('/api/key/state')).json(); renderKey(); }
 function ago(t) { if (!t) return '없음'; const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + '초 전' : Math.round(s / 60) + '분 전'; }
 function renderKey() {
   if (!KS) return;
+  { const sel = $('kscen'); if (document.activeElement !== sel) { sel.textContent = ''; (KS.scenarios || []).forEach((x) => { const o = el('option', null, x.title); o.value = x.id; if (x.id === KS.scenario) o.selected = true; sel.appendChild(o); }); }
+    $('kscentag').textContent = KS.scenarioPromptEdited ? '설정 프롬프트: 수정됨' : '설정 프롬프트: 팩 원본';
+    $('kscreset').disabled = !KS.scenarioPromptEdited;
+    const pe = $('kscprompt');
+    if (SC_SHOWN !== KS.scenario) { SC_DIRTY = false; SCO_DIRTY = false; SC_SHOWN = KS.scenario; } // 다른 시나리오를 불러오면 편집 중이던 글은 버린다(섞이지 않게)
+    if (!SC_DIRTY && document.activeElement !== pe) pe.value = KS.scenarioPrompt || '';
+    const po = $('kscoprompt'); $('kscotag').textContent = KS.scenarioOpenEdited ? '(수정됨)' : ''; $('kscoreset').disabled = !KS.scenarioOpenEdited;
+    if (!SCO_DIRTY && document.activeElement !== po) po.value = KS.scenarioOpenPrompt || ''; }
+  $('kbankinfo').classList.toggle('hidden', !KS.hasBank); $('kbankq').classList.toggle('hidden', !KS.hasBank);
   const md = $('kmodes'); md.textContent = '';
   (KS.modes || []).forEach((m) => { const on = !KS.paused && KS.mode === m.id; const b = el('button', on ? 'on' : '', `${on ? '● ' : ''}${m.num}. ${m.label}`); b.onclick = () => api('key/mode', { mode: m.id }); md.appendChild(b); });
   const pb = el('button', 'pause' + (KS.paused ? ' on' : ''), (KS.paused ? '● ' : '') + `${KS.pauseNum || 6}. 일시정지`); pb.onclick = () => api('key/mode', { mode: 5 }); md.appendChild(pb);
@@ -1442,6 +1451,17 @@ $('kqsave').onclick = async () => { const r = await api('key/q/save', qForm(fals
 $('kqnew').onclick = async () => { const r = await api('key/q/save', qForm(true)); if (r.error) return alert(r.error); qClear(); };
 $('kqcancel').onclick = qClear;
 $('kqend').onclick = () => api('key/q/end');
+$('kscen').onchange = async () => {
+  const id = $('kscen').value, t = ((KS.scenarios || []).find((x) => x.id === id) || {}).title || id;
+  if (!confirm(`'${t}' 시나리오를 불러올까요? 대기 중인 답변은 모두 취소돼요. (지금 시나리오의 기록은 저장돼요)`)) { $('kscen').value = KS.scenario; return; }
+  SC_DIRTY = false; SCO_DIRTY = false; const r = await api('key/scenario', { id }); if (r.error) alert(r.error);
+};
+$('kscprompt').oninput = () => { SC_DIRTY = true; };
+$('kscoprompt').oninput = () => { SCO_DIRTY = true; };
+$('kscosave').onclick = async () => { const sid = KS.scenario; if (SC_SHOWN !== sid) return; const r = await api('key/scenario/prompt', { scenario: sid, which: 'open', prompt: $('kscoprompt').value }); if (r.error) return alert(r.error); SCO_DIRTY = false; };
+$('kscoreset').onclick = async () => { if (!confirm('일반 지식용 설정 프롬프트를 팩 원본으로 되돌릴까요?')) return; SCO_DIRTY = false; const r = await api('key/scenario/prompt', { scenario: KS.scenario, which: 'open', reset: true }); if (r.error) alert(r.error); };
+$('kscsave').onclick = async () => { const sid = KS.scenario; if (SC_SHOWN !== sid) return; const r = await api('key/scenario/prompt', { scenario: sid, prompt: $('kscprompt').value }); if (r.error) return alert(r.error); SC_DIRTY = false; };
+$('kscreset').onclick = async () => { if (!confirm('설정 프롬프트를 팩 원본으로 되돌릴까요? (고친 내용이 사라져요)')) return; SC_DIRTY = false; const r = await api('key/scenario/prompt', { scenario: KS.scenario, reset: true }); if (r.error) alert(r.error); };
 $('krevt').onchange = () => api('key/settings', { revealTone: $('krevt').value });
 $('kall').onchange = () => api('key/settings', { replyAll: $('kall').checked });
 $('kopen').onchange = () => api('key/settings', { openKnowledge: $('kopen').checked });

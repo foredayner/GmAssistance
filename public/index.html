@@ -48,6 +48,17 @@
 
 <main id="tab-key" class="hidden">
   <section>
+    <h2>🎬 시나리오 <span class="muted small">(시나리오마다 설정 프롬프트·모드·말투·대화 기억이 따로 저장돼요)</span></h2>
+    <div class="row2"><select id="kscen"></select><span id="kscentag" class="muted small"></span></div>
+    <textarea id="kscprompt" rows="8" placeholder="설정 프롬프트(이 시나리오에서 AI가 누구이고 어디에 있는지)"></textarea>
+    <div class="row2"><button id="kscsave">설정 프롬프트 저장</button><button id="kscreset" class="ghost">원래대로</button></div>
+    <details style="margin-top:6px"><summary class="muted small">일반 지식 답변 허용 때 쓰는 설정 프롬프트 <span id="kscotag"></span></summary>
+      <textarea id="kscoprompt" rows="6" placeholder="'일반 지식 답변 허용'이 켜져 있을 때 위 설정 프롬프트 대신 쓰여요"></textarea>
+      <div class="row2"><button id="kscosave">저장</button><button id="kscoreset" class="ghost">원래대로</button></div>
+    </details>
+    <div class="muted small">불러오면 대기 중인 답변은 모두 취소되고, 그 시나리오의 대화 기록만 이어서 써요. 팩 원본은 <code>key-scenarios/</code> 폴더에 있어요(모드·말투 프리셋은 팩 파일에서 고쳐요).</div>
+  </section>
+  <section>
     <h2>모드 · 상태</h2>
     <div id="kmodes" class="kmodes"></div>
     <div class="row2"><label title="켜면 이 방의 모든 PL 발언에 답합니다(질문·잡담 모두). 끄면 KEY에게 한 말이 아닌 것 같을 때 답하지 않습니다"><input type="checkbox" id="kall"> 모든 발언에 답하기</label><label title="켜면 연구소 밖의 일반 지식(수학·역사·상식 등)에는 길게 답하고, 이곳의 일(층·출구·코드 등)에는 답하지 않습니다. 켜져 있는 동안 고정 거짓 답변 표는 쓰지 않아요"><input type="checkbox" id="kopen"> 일반 지식 답변 허용</label><label title="직접 보내기·고정 문구를 현재 말투 프리셋으로 바꿔서 보냅니다(4번 모드에서는 니알라토텝 말투)"><input type="checkbox" id="kconv"> 보낼 때 말투 변환</label></div>
@@ -56,7 +67,7 @@
     <div id="knote" class="muted small"></div>
     <div id="kusage" class="muted small"></div>
   </section>
-  <section>
+  <section id="kbankinfo">
     <h2>📚 정보 은행 <span class="muted small">(1-2일차 모드에서만 작동 · "공개"로 켠 항목만 KEY가 알려 줘요)</span></h2>
     <div id="kinfo"></div>
     <div class="row2"><button id="kinfoclose" class="ghost">모두 비공개로</button></div>
@@ -64,7 +75,7 @@
     <textarea id="kitx" rows="3" placeholder="KEY가 알려도 되는 내용 (실제 목적처럼 숨길 내용은 쓰지 마세요)"></textarea>
     <div class="row2"><button id="kisave">저장</button><button id="kinew" class="ghost">새 항목으로 저장</button><button id="kicancel" class="ghost">편집 취소</button></div>
   </section>
-  <section>
+  <section id="kbankq">
     <h2>❓ 질문 은행 <span class="muted small">(1-2일차 모드에서만 출제 · 출제하면 그 질문의 방침대로 KEY가 답해요)</span></h2>
     <div id="kactiveq" class="muted small"></div>
     <div id="kqs"></div>

@@ -4,42 +4,86 @@ const fs = require('fs');
 const path = require('path');
 const I = require('./ingest');
 
-const MODES_FILE = path.join(__dirname, 'key-modes.json');
-let mcache = null;
-function modes() { // key-modes.json을 고치면 서버를 다시 켜지 않아도 반영(수정 시각이 바뀌면 다시 읽는다)
-  try { const m = fs.statSync(MODES_FILE).mtimeMs; if (!mcache || mcache.m !== m) mcache = { m, v: JSON.parse(fs.readFileSync(MODES_FILE, 'utf8')) }; } catch (e) { if (!mcache) mcache = { m: 0, v: {} }; }
-  return mcache.v;
+const MODES_FILE = path.join(__dirname, 'key-modes.json'); // 모든 시나리오가 함께 쓰는 기계적 규칙(출력 형식, 말투 변환 규칙 등)
+const SCEN_DIR = path.join(__dirname, 'key-scenarios'); // 시나리오 팩: 설정 프롬프트, 고정 거짓 답, 모드, 말투 프리셋, 은행 기본값
+const SHARED_KEYS = ['format', 'formatAll', 'formatOpen', 'convertRule', 'pauseError']; // 공통 파일에서 이 키만 쓴다(팩 내용이 섞이지 않게)
+const fcache = new Map();
+function readJson(file) { // 파일을 고치면 서버를 다시 켜지 않아도 반영(수정 시각이 바뀌면 다시 읽는다)
+  try { const m = fs.statSync(file).mtimeMs, c = fcache.get(file); if (c && c.m === m) return c.v; const v = JSON.parse(fs.readFileSync(file, 'utf8')); fcache.set(file, { m, v }); return v; } catch (e) { const c = fcache.get(file); return c ? c.v : null; }
+}
+const safeId = (id) => String(id || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 40);
+function scenarioList() { // key-scenarios 폴더의 팩 목록
+  let files = []; try { files = fs.readdirSync(SCEN_DIR).filter((f) => /^[a-z0-9_-]+\.json$/i.test(f)); } catch { /* 폴더 없음 */ }
+  return files.map((f) => { const id = f.replace(/\.json$/i, ''), v = readJson(path.join(SCEN_DIR, f)); return v ? { id, title: v.title || id } : null; }).filter(Boolean).sort((a, b) => (a.id === 'lab' ? -1 : b.id === 'lab' ? 1 : a.title.localeCompare(b.title)));
+}
+function packOf(id) { // 한 시나리오의 내용 = 공통 규칙(SHARED_KEYS만) + 그 시나리오 팩. 다른 팩의 내용은 절대 섞지 않는다
+  const base = readJson(MODES_FILE) || {}, shared = {};
+  for (const k of SHARED_KEYS) if (base[k] != null) shared[k] = base[k];
+  const pack = readJson(path.join(SCEN_DIR, safeId(id) + '.json')) || {};
+  const out = { ...shared };
+  for (const [k, v] of Object.entries(pack)) if (!SHARED_KEYS.includes(k)) out[k] = v;
+  return out;
 }
 
 const DEFAULTS = { tab: '앱', keyName: 'KEY', ignoreNames: '', delayMin: 2, delayMax: 5, perMin: 6, maxCalls: 300, debounce: 1800, keep: 20, replyAll: true, convert: true, openKnowledge: false, banned: '', pauseText: 'error-333', pauseGap: 10, revealTone: 'keep' };
+const SCEN_SETTINGS = ['keyName', 'banned', 'revealTone', 'openKnowledge']; // 시나리오마다 따로 저장하는 설정(나머지 동작 설정은 공유)
+// 시나리오마다 따로 저장하는 상태: 대화 기억(로그·요약·메모), 모드, 말투, 은행, 대기열. 시나리오를 바꾸면 그 시나리오의 것만 불러온다
+const SCEN_STATE = ['mode', 'tone', 'toneEdits', 'customTones', 'commonEdit', 'openEdit', 'lastErrAt', 'info', 'infoSeeded', 'questions', 'qSeeded', 'activeQ', 'paused', 'auto', 'draft', 'memo', 'summary', 'seq', 'answeredSeq', 'summarizedSeq', 'log', 'outbox', 'drafts', 'events', 'replies', 'calls'];
 const SKIP_TEXT = /^\s*[(（]?\s*무응답\s*[)）]?\s*$/;
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
 function create({ dir, L, broadcast, newId, token }) {
-  const FILE = path.join(dir, 'key.json');
-  const fresh = () => ({
-    mode: 1, tone: 'normal', toneEdits: {}, customTones: [], lastErrAt: 0, info: [], infoSeeded: false, questions: [], qSeeded: false, activeQ: '', paused: false, auto: true, draft: false, memo: '', summary: '', seq: 0, answeredSeq: 0, summarizedSeq: 0,
+  const FILE = path.join(dir, 'key.json'); // 공유 상태: 지금 시나리오, 동작 설정, 사용량
+  const scenFile = (id) => path.join(dir, `key-${safeId(id)}.json`); // 시나리오별 상태
+  const firstMode = (id) => { const p = packOf(id), M = p.modes || {}; const o = (p.order || []).filter((x) => M[x]); return o.length ? o[0] : Number(Object.keys(M)[0]) || 1; };
+  const fresh = (id) => ({
+    scenario: id || 'lab', mode: firstMode(id || 'lab'), tone: packOf(id || 'lab').defaultTone || 'normal', toneEdits: {}, customTones: [], commonEdit: '', openEdit: '', lastErrAt: 0, info: [], infoSeeded: false, questions: [], qSeeded: false, activeQ: '', paused: false, auto: true, draft: false, memo: '', summary: '', seq: 0, answeredSeq: 0, summarizedSeq: 0,
     log: [], outbox: [], drafts: [], events: [], replies: [], calls: 0,
     settings: { ...DEFAULTS }, usage: { n: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, ms: 0 }, link: { at: 0, input: false, tab: false, sent: 0 },
   });
-  const K = fresh();
-  try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); for (const k of Object.keys(K)) if (d[k] != null) K[k] = d[k]; } catch { /* 저장본 없음 */ }
-  K.settings = { ...DEFAULTS, ...(K.settings || {}) };
-  if (!K.infoSeeded) { K.info = (modes().infoDefaults || []).map((x) => ({ id: newId(), title: x.title, text: x.text, open: false })); K.infoSeeded = true; } // 정보 은행 초안(모두 닫힌 상태)
-  if (!K.qSeeded) { K.questions = (modes().questionDefaults || []).map((q) => ({ id: newId(), ...q })); K.qSeeded = true; } // 질문 은행 견본(지워도 돼요)
-  K.link = { at: 0, input: false, tab: false, sent: 0, ...(K.link || {}) };
-  for (const o of K.outbox) if (o.state === 'sending') o.state = 'queued'; // 서버가 꺼진 사이 전송 중이던 것은 다시 대기로
+  const readFile = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  let G = readFile(FILE) || {};
+  const hasPack = (id) => scenarioList().some((s) => s.id === id);
+  let startId = hasPack(safeId(G.scenario)) ? safeId(G.scenario) : 'lab';
+  if (!readFile(scenFile('lab')) && G.log) { // 예전 저장본(key.json 하나에 전부): 그 내용은 임상실험 것이므로 lab 상태로 옮긴다
+    try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(scenFile('lab'), JSON.stringify(G)); } catch (e) { console.error('KEY 저장본 이전 실패:', e.message); }
+    startId = 'lab';
+  }
+  const K = fresh(startId);
+  K.settings = { ...DEFAULTS, ...(G.settings || {}) };
+  if (G.usage) K.usage = { ...K.usage, ...G.usage };
+  if (G.link) K.link = { ...K.link, ...G.link };
+  loadScenario(startId);
+  function pick(o, keys) { const r = {}; for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; }
+  function loadScenario(id) { // 시나리오별 상태를 비우고 그 시나리오의 저장본만 불러온다
+    const f = fresh(id), d = readFile(scenFile(id)) || {};
+    K.scenario = id;
+    for (const k of SCEN_STATE) K[k] = d[k] != null ? d[k] : f[k];
+    const own = d.settings || {}, pk = packOf(id);
+    for (const k of SCEN_SETTINGS) K.settings[k] = own[k] != null ? own[k] : k === 'keyName' ? (pk.name || DEFAULTS.keyName) : DEFAULTS[k]; // AI 이름 기본값은 팩의 name
+    if (!K.infoSeeded) { K.info = (pk.infoDefaults || []).map((x) => ({ id: newId(), title: x.title, text: x.text, open: false })); K.infoSeeded = true; } // 정보 은행 초안(모두 닫힌 상태)
+    if (!K.qSeeded) { K.questions = (pk.questionDefaults || []).map((q) => ({ id: newId(), ...q })); K.qSeeded = true; } // 질문 은행 견본(지워도 돼요)
+    if (!(pk.modes || {})[K.mode]) K.mode = firstMode(id);
+    for (const o of K.outbox) if (o.state === 'sending') o.state = 'queued'; // 서버가 꺼진 사이 전송 중이던 것은 다시 대기로(시나리오를 떠날 때는 대기 글을 모두 취소하고 저장하므로 다른 시나리오의 글은 남지 않는다)
+  }
   let busy = false, again = false, timer = null, compacting = false, gen = 0;
   const recent = new Map(); // 중복 수신 방지(ingest.isDup)
 
   let saveTimer;
-  const save = () => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(FILE, JSON.stringify({ ...K, log: K.log.slice(-300), outbox: K.outbox.slice(-60), events: K.events.slice(-30) })); } catch (e) { console.error('KEY 저장 실패:', e.message); }
-    }, 300);
+  const writeNow = () => { // 공유 상태와 지금 시나리오의 상태를 각자 파일에 쓴다
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const glob = {}; for (const k of Object.keys(K.settings)) if (!SCEN_SETTINGS.includes(k)) glob[k] = K.settings[k];
+      fs.writeFileSync(FILE, JSON.stringify({ scenario: K.scenario, settings: glob, usage: K.usage, link: K.link }));
+      const st = pick(K, SCEN_STATE);
+      fs.writeFileSync(scenFile(K.scenario), JSON.stringify({ ...st, settings: pick(K.settings, SCEN_SETTINGS), log: K.log.slice(-300), outbox: K.outbox.slice(-60), events: K.events.slice(-30) }));
+    } catch (e) { console.error('KEY 저장 실패:', e.message); }
   };
+  const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(writeNow, 300); };
   const event = (text, bad) => { K.events.push({ at: Date.now(), text, bad: !!bad }); if (K.events.length > 40) K.events.splice(0, K.events.length - 40); };
+  const modes = () => packOf(K.scenario); // 지금 시나리오의 내용만 쓴다
+  const commonText = () => (K.commonEdit || '').trim() || modes().common || ''; // 화면에서 고친 설정 프롬프트가 있으면 그것을 쓴다
+  const openText = () => (K.openEdit || '').trim() || modes().openCommon || commonText(); // 일반 지식 답변 허용 때 쓰는 설정 프롬프트
   const mdef = () => modes().modes || {};
   function tonesAll() { // 기본 프리셋(key-modes.json, 화면에서 고친 것은 덮어쓰기) + 직접 만든 프리셋
     const base = (modes().tones || []).map((t) => { const o = (K.toneEdits || {})[t.id]; return { id: t.id, label: (o && o.label) || t.label, menu: t.menu || t.label, prompt: (o && o.prompt) || t.prompt, custom: false, edited: !!o }; });
@@ -60,6 +104,8 @@ function create({ dir, L, broadcast, newId, token }) {
   const view = () => {
     const d = modes();
     return {
+      scenario: K.scenario, scenarios: scenarioList(), scenarioTitle: (scenarioList().find((x) => x.id === K.scenario) || {}).title || K.scenario,
+      scenarioPrompt: commonText(), scenarioPromptEdited: !!(K.commonEdit || '').trim(), scenarioOpenPrompt: openText(), scenarioOpenEdited: !!(K.openEdit || '').trim(), hasBank: Object.values(mdef()).some((m) => m.bank), infoTitle: d.infoTitle || '',
       mode: K.mode, paused: K.paused, auto: K.auto, draft: K.draft, memo: K.memo, summary: K.summary, busy, settings: K.settings, usage: K.usage, calls: K.calls, link: K.link,
       keyName: K.settings.keyName || d.name || 'KEY', mock: L.MOCK,
       tone: K.tone, tones: tonesAll().map((t) => ({ id: t.id, label: t.label, custom: t.custom, edited: !!t.edited })), tonePrompt: toneNow().prompt, toneLabel: toneNow().label,
@@ -79,10 +125,10 @@ function create({ dir, L, broadcast, newId, token }) {
     const blocks = [];
     let body = '';
     if (m.standalone) body = m.prompt + (K.settings.revealTone === 'own' && d.revealTone ? `\n${d.revealTone}` : ''); // 정체 폭로: 공통 규칙·고정 거짓 답을 쓰지 않는다. 말투는 설정에 따라 프리셋 유지(기본) 또는 니알라토텝 고유
-    else if (open) blocks.push({ text: d.openCommon || d.common || '', cache: true });
+    else if (open) blocks.push({ text: openText(), cache: true });
     else {
       const lies = (d.lies || []).map((x) => `- 질문: ${x.q}\n  답: ${x.a}`).join('\n');
-      blocks.push({ text: `${d.common || ''}\n\n[고정 거짓 답변 목록]\n${lies}`, cache: true });
+      blocks.push({ text: `${commonText()}${lies ? `\n\n[고정 거짓 답변 목록]\n${lies}` : ''}`, cache: true });
       const ids = Array.isArray(m.chain) ? m.chain : Array.from({ length: n }, (_, k) => k + 1).filter((i) => i === 1 || (M[i] && M[i].stack)); // 모드가 어떤 단계를 겹쳐 쓰는지(chain)
       body = ids.map((i) => (M[i] && M[i].prompt) || '').join('\n');
     }
@@ -209,13 +255,14 @@ function create({ dir, L, broadcast, newId, token }) {
       const addUsage = (r) => { const u = K.usage; u.n++; u.input += r.usage.input; u.cacheRead += r.usage.cacheRead; u.cacheWrite += r.usage.cacheWrite; u.output += r.usage.output; u.ms += r.usage.ms || 0; };
       const gen1 = async (note) => { const r = await L.keyRun({ system: systemFor(note), user: userFor(), maxTokens: 1500 }); addUsage(r); return r; };
       let r = await gen1(), ex = extractAnswer(r.text);
+      if (g !== gen) { busy = false; push(); return; } // 그사이 시나리오·모드가 바뀌었으면 이 답은 버린다(다른 시나리오 기록에 섞이지 않게)
       K.calls++; K.replies.push(Date.now());
       if (!ex.text) { // 비었거나 끊겼거나 생각이 섞였으면 한 번 더 짧게 시도
         event(`답이 ${exWhy(ex)} 다시 시도했어요 (종료 사유: ${r.stop || '?'}, 출력 ${r.usage.output}토큰)`, true);
         r = await gen1('[주의] 생각 과정을 쓰지 말고 바로 <답>최종 문장</답>만 쓴다.'); ex = extractAnswer(r.text);
       }
-      K.answeredSeq = Math.max(K.answeredSeq, target);
       if (g !== gen) { event('모드·일시정지가 바뀌어 만들던 답을 버렸어요'); busy = false; push(); return; }
+      K.answeredSeq = Math.max(K.answeredSeq, target);
       let text = clean(ex.text);
       if (!text) { event(`답이 ${exWhy(ex)} 보내지 않았어요 (종료 사유: ${r.stop || '?'}, 원문 앞부분: ${String(r.text || '').replace(/\s+/g, ' ').slice(0, 60) || '없음'})`, true); push(); busy = false; compactMaybe(); return; }
       if (!ex.tagged && r.stop === 'max_tokens') { text = trimSentence(text); event(`답이 길이 상한에서 끊겨 마지막 완결 문장까지만 보내요 (출력 ${r.usage.output}토큰)`, true); }
@@ -223,13 +270,14 @@ function create({ dir, L, broadcast, newId, token }) {
       if (hit) { // 세계 밖의 말이 섞였으면 한 번 다시 만든다
         event(`답에 '${hit}'가 섞여 다시 만들었어요`, true);
         r = await gen1(`[주의] 방금 답에 "${hit}" 같은 이 세계 밖의 말이 섞였다. 그런 말은 네가 모르는 말이니 쓰지 말고, 그 말을 못 알아들은 것처럼 반응한다.`);
+        if (g !== gen) { busy = false; push(); return; }
         ex = extractAnswer(r.text); text = clean(ex.text); hit = text ? hasBanned(text) : '';
         if (!text || hit) { event(hit ? `다시 만들어도 '${hit}'가 섞여 보내지 않았어요. 직접 답해 주세요` : `다시 만든 답이 ${exWhy(ex)} 보내지 않았어요`, true); push(); busy = false; compactMaybe(); return; }
       }
       if (SKIP_TEXT.test(r.text) || SKIP_TEXT.test(text)) event('KEY가 응답하지 않기로 했어요((무응답) 선택)');
       else if (K.draft) { K.drafts.push({ id: newId(), text, at: Date.now() }); if (K.drafts.length > 8) K.drafts.shift(); event('초안을 만들었어요 (보내기 전 확인)'); }
       else enqueue(text, 'reply', true);
-    } catch (e) { console.error('KEY 실패:', e.message); event('답 만들기 실패: ' + String(e.message).slice(0, 120), true); K.answeredSeq = Math.max(K.answeredSeq, target); }
+    } catch (e) { console.error('KEY 실패:', e.message); if (g === gen) { event('답 만들기 실패: ' + String(e.message).slice(0, 120), true); K.answeredSeq = Math.max(K.answeredSeq, target); } }
     busy = false; push();
     compactMaybe();
     if (again) { again = false; if (lastPLSeq() > K.answeredSeq) timer = setTimeout(() => run(false), 400); }
@@ -241,8 +289,10 @@ function create({ dir, L, broadcast, newId, token }) {
     const old = K.log.slice(0, Math.max(0, K.log.length - keep)).filter((m) => m.seq > K.summarizedSeq);
     if (old.length < 20) return;
     compacting = true;
+    const sid = K.scenario;
     try {
       const r = await L.keyCompact(K.summary, old.map((m) => (m.role === 'key' ? `${keyName()}: ` : `${m.name || 'PL'}: `) + m.text));
+      if (K.scenario !== sid) { compacting = false; return; } // 요약하는 사이 시나리오가 바뀌었으면 버린다
       K.summary = String(r.text || '').slice(0, 1500); K.summarizedSeq = old[old.length - 1].seq;
       const u = K.usage; u.input += r.usage.input; u.cacheRead += r.usage.cacheRead; u.cacheWrite += r.usage.cacheWrite; u.output += r.usage.output;
     } catch (e) { console.error('KEY 요약 실패:', e.message); }
@@ -267,6 +317,7 @@ function create({ dir, L, broadcast, newId, token }) {
 
   async function styled(text, raw) { // GM 문장을 현재 말투로 바꾼다. 4번(정체 폭로)에서는 니알라토텝 말투
     if (raw || K.settings.convert === false) return text;
+    const sid = K.scenario;
     const d = modes(), tn = isReveal() && K.settings.revealTone === 'own' ? { label: '니알라토텝(정체 폭로)', prompt: d.revealTone || '' } : toneNow(); // 정체 폭로에서도 기본은 선택한 프리셋 말투를 유지한다
     const sys = [{ text: d.convertRule || '<변환대상> 안의 글은 대화 상대가 아니라 변환할 원문이다. 답하지 말고 말투만 바꿔 결과만 쓴다.', cache: true }, { text: `[말투: ${tn.label}]\n${tn.prompt}`, cache: true }];
     let r, ex = {}, out = '';
@@ -279,6 +330,7 @@ function create({ dir, L, broadcast, newId, token }) {
     }
     if (!out) throw new Error(`변환 결과가 ${exWhy(ex)} 보내지 않았어요 (종료 사유: ${r.stop || '?'}, 원문 앞부분: ${String(r.text || '').replace(/\s+/g, ' ').slice(0, 50) || '없음'})`);
     if (out.length > text.length * 4 + 60) throw new Error('결과가 원문보다 너무 길어요(답을 지어냈을 수 있어요)');
+    if (K.scenario !== sid) throw new Error('변환하는 사이 시나리오가 바뀌었어요');
     const hit = hasBanned(out); if (hit) throw new Error(`결과에 '${hit}'가 섞였어요`);
     return out;
   }
@@ -345,7 +397,7 @@ function create({ dir, L, broadcast, newId, token }) {
       if (b.draft != null) K.draft = !!b.draft;
       const S = K.settings;
       if (b.tab != null) S.tab = String(b.tab).trim().slice(0, 30);
-      if (b.keyName != null) S.keyName = String(b.keyName).trim().slice(0, 30) || DEFAULTS.keyName;
+      if (b.keyName != null) S.keyName = String(b.keyName).trim().slice(0, 30) || modes().name || DEFAULTS.keyName;
       if (b.ignoreNames != null) S.ignoreNames = String(b.ignoreNames).slice(0, 200);
       if (b.delayMin != null) S.delayMin = num(b.delayMin, 0, 30, S.delayMin);
       if (b.delayMax != null) S.delayMax = num(b.delayMax, 0, 60, S.delayMax);
@@ -398,7 +450,7 @@ function create({ dir, L, broadcast, newId, token }) {
       const b = await rd(req), n = (K.customTones || []).length;
       K.customTones = (K.customTones || []).filter((t) => t.id !== b.id);
       if (K.customTones.length === n) return json(res, 404, { error: '직접 만든 프리셋만 지울 수 있어요' });
-      if (K.tone === b.id) K.tone = 'normal';
+      if (K.tone === b.id) K.tone = modes().defaultTone || 'normal';
       push(); json(res, 200, { ok: true });
     },
     'POST /api/key/tone/reset': async (req, res) => { // 기본 프리셋을 원래대로
@@ -459,9 +511,33 @@ function create({ dir, L, broadcast, newId, token }) {
       if (!t) return json(res, 400, { error: 'empty' });
       addLog('pl', String(b.name || '시험').slice(0, 20), t); push(); schedule(); json(res, 200, { ok: true });
     },
+    'POST /api/key/scenario': async (req, res) => { // 시나리오 불러오기: 지금 시나리오를 저장하고, 대기 중인 글을 모두 취소한 뒤 새 시나리오의 상태만 불러온다
+      const b = await rd(req), id = safeId(b.id);
+      if (!hasPack(id)) return json(res, 404, { error: '그런 시나리오 팩이 없어요' });
+      if (id === K.scenario) return json(res, 200, { ok: true });
+      const from = K.scenario;
+      cancelPending(); clearTimeout(saveTimer); writeNow();
+      busy = false; again = false; recent.clear();
+      loadScenario(id);
+      event(`시나리오 불러오기: ${(scenarioList().find((x) => x.id === from) || {}).title || from} → ${(scenarioList().find((x) => x.id === id) || {}).title || id}`);
+      push(); json(res, 200, { ok: true });
+    },
+    'POST /api/key/scenario/prompt': async (req, res) => { // 지금 시나리오의 설정 프롬프트를 고치거나(reset이면) 팩 원본으로 되돌린다
+      const b = await rd(req);
+      if (b.scenario && safeId(b.scenario) !== K.scenario) return json(res, 409, { error: '그사이 다른 시나리오가 불러와져서 저장하지 않았어요' }); // 다른 시나리오에 잘못 저장되지 않게
+      const isOpen = b.which === 'open', key = isOpen ? 'openEdit' : 'commonEdit', name = isOpen ? '일반 지식용 설정 프롬프트' : '설정 프롬프트';
+      if (b.reset) { K[key] = ''; event(`${name}를 팩 원본으로 되돌렸어요`); }
+      else {
+        const t = String(b.prompt || '').trim().slice(0, 8000);
+        if (!t) return json(res, 400, { error: `${name}가 비어 있어요` });
+        const orig = String((isOpen ? modes().openCommon : modes().common) || '').trim();
+        K[key] = t === orig ? '' : t; event(`${name}를 저장했어요`);
+      }
+      push(); json(res, 200, { ok: true });
+    },
     'POST /api/key/reset': async (req, res) => {
-      const keep = { settings: K.settings, mode: K.mode, memo: K.memo, draft: K.draft, tone: K.tone, toneEdits: K.toneEdits, customTones: K.customTones, info: K.info, infoSeeded: K.infoSeeded, questions: K.questions, qSeeded: K.qSeeded, activeQ: K.activeQ };
-      Object.assign(K, fresh(), keep); busy = false; again = false; clearTimeout(timer); recent.clear(); event('대화 기록을 비웠어요'); push(); json(res, 200, { ok: true });
+      const keep = { scenario: K.scenario, settings: K.settings, usage: K.usage, link: K.link, mode: K.mode, memo: K.memo, draft: K.draft, tone: K.tone, toneEdits: K.toneEdits, customTones: K.customTones, commonEdit: K.commonEdit, openEdit: K.openEdit, info: K.info, infoSeeded: K.infoSeeded, questions: K.questions, qSeeded: K.qSeeded, activeQ: K.activeQ };
+      Object.assign(K, fresh(K.scenario), keep); busy = false; again = false; clearTimeout(timer); recent.clear(); event('대화 기록을 비웠어요'); push(); json(res, 200, { ok: true });
     },
   };
   return { K, routes, ingestRows };
