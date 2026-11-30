@@ -26,10 +26,10 @@ function packOf(id) { // 한 시나리오의 내용 = 공통 규칙(SHARED_KEYS�
   return out;
 }
 
-const DEFAULTS = { gmLink: false, scenLink: false, tab: '앱', keyName: 'KEY', ignoreNames: '', delayMin: 2, delayMax: 5, perMin: 6, maxCalls: 300, debounce: 1800, keep: 20, replyAll: true, convert: true, openKnowledge: false, banned: '', pauseText: 'error-333', pauseGap: 10, revealTone: 'keep' };
+const DEFAULTS = { gmLink: false, scenLink: false, tab: '앱', keyName: 'KEY', ignoreNames: '', delayMin: 2, delayMax: 5, perMin: 6, maxCalls: 300, debounce: 1800, keep: 12, replyAll: true, convert: true, openKnowledge: false, banned: '', pauseText: 'error-333', pauseGap: 10, revealTone: 'keep' };
 const SCEN_SETTINGS = ['keyName', 'banned', 'revealTone', 'openKnowledge', 'gmLink', 'scenLink']; // 시나리오마다 따로 저장하는 설정(나머지 동작 설정은 공유)
 // 시나리오마다 따로 저장하는 상태: 대화 기억(로그·요약·메모), 모드, 말투, 은행, 대기열. 시나리오를 바꾸면 그 시나리오의 것만 불러온다
-const SCEN_STATE = ['mode', 'tone', 'toneEdits', 'customTones', 'commonEdit', 'openEdit', 'scenHide', 'visited', 'lastErrAt', 'info', 'infoSeeded', 'questions', 'qSeeded', 'activeQ', 'paused', 'auto', 'draft', 'memo', 'summary', 'seq', 'answeredSeq', 'summarizedSeq', 'log', 'outbox', 'drafts', 'events', 'replies', 'calls'];
+const SCEN_STATE = ['mode', 'tone', 'toneEdits', 'customTones', 'commonEdit', 'openEdit', 'scenHide', 'scenShow', 'visited', 'lastErrAt', 'info', 'infoSeeded', 'questions', 'qSeeded', 'activeQ', 'paused', 'auto', 'draft', 'memo', 'summary', 'seq', 'answeredSeq', 'summarizedSeq', 'log', 'outbox', 'drafts', 'events', 'replies', 'calls'];
 const SKIP_TEXT = /^\s*[(（]?\s*무응답\s*[)）]?\s*$/;
 const crypto = require('crypto');
 const hkey = (t) => crypto.createHash('sha1').update(String(t)).digest('hex').slice(0, 12);
@@ -53,7 +53,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   const scenFile = (id) => path.join(dir, `key-${safeId(id)}.json`); // 시나리오별 상태
   const firstMode = (id) => { const p = packOf(id), M = p.modes || {}; const o = (p.order || []).filter((x) => M[x]); return o.length ? o[0] : Number(Object.keys(M)[0]) || 1; };
   const fresh = (id) => ({
-    scenario: id || 'lab', mode: firstMode(id || 'lab'), tone: packOf(id || 'lab').defaultTone || 'normal', toneEdits: {}, customTones: [], commonEdit: '', openEdit: '', scenHide: [], visited: { title: '', ids: [] }, lastErrAt: 0, info: [], infoSeeded: false, questions: [], qSeeded: false, activeQ: '', paused: false, auto: true, draft: false, memo: '', summary: '', seq: 0, answeredSeq: 0, summarizedSeq: 0,
+    scenario: id || 'lab', mode: firstMode(id || 'lab'), tone: packOf(id || 'lab').defaultTone || 'normal', toneEdits: {}, customTones: [], commonEdit: '', openEdit: '', scenHide: [], scenShow: [], visited: { title: '', ids: [] }, lastErrAt: 0, info: [], infoSeeded: false, questions: [], qSeeded: false, activeQ: '', paused: false, auto: true, draft: false, memo: '', summary: '', seq: 0, answeredSeq: 0, summarizedSeq: 0,
     log: [], outbox: [], drafts: [], events: [], replies: [], calls: 0,
     settings: { ...DEFAULTS }, usage: { n: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, ms: 0 }, link: { at: 0, input: false, tab: false, sent: 0 },
   });
@@ -67,6 +67,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   }
   const K = fresh(startId);
   K.settings = { ...DEFAULTS, ...(G.settings || {}) };
+  if (K.settings.keep === 20) K.settings.keep = 12; // 예전 기본값(20줄)은 새 기본값으로: 토큰 절약
   if (G.usage) K.usage = { ...K.usage, ...G.usage };
   if (G.link) K.link = { ...K.link, ...G.link };
   loadScenario(startId);
@@ -101,44 +102,59 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   const commonText = () => (K.commonEdit || '').trim() || modes().common || ''; // 화면에서 고친 설정 프롬프트가 있으면 그것을 쓴다
   const openText = () => (K.openEdit || '').trim() || modes().openCommon || commonText(); // 일반 지식 답변 허용 때 쓰는 설정 프롬프트
   const mdef = () => modes().modes || {};
-  function scenItems() { // GM 보조의 구조화 시나리오에서 KEY가 알아도 되는 것만 고른다(비밀·NPC 속사정·단서·미끼·진행 힌트·목표는 넣지 않는다)
+  function scenItems() { // GM 보조의 구조화 시나리오에서 KEY가 알아도 되는 것만 고른다(비밀·NPC 속사정·단서·미끼·진행 힌트·목표·[원문 확인]은 넣지 않는다)
+    // 각 항목은 기본 / 알림(scenShow) / 숨김(scenHide). 기본: 장소는 지나온 곳·지금 곳만 자세히(안 간 곳은 지금 갈 수 있는 곳의 이름만), 사람은 본 사람만, 사실은 넣지 않음
     let st = null; try { st = typeof gm === 'function' ? gm() : null; } catch { st = null; }
     const sc = st && st.scenario; if (!sc || !Array.isArray(sc.scenes)) return { items: [], st: null };
     const cur = sc.current_scene || '', title = String(sc.title || '');
     if (!K.visited || K.visited.title !== title) K.visited = { title, ids: [] }; // 다른 시나리오가 들어오면 지나온 장면을 새로 센다
     if (cur && !K.visited.ids.includes(cur)) K.visited.ids.push(cur);
-    const known = new Set([...K.visited.ids, cur]), name = (id) => ((sc.scenes.find((x) => x.id === id) || {}).name || id), hide = new Set(K.scenHide || []);
-    const items = [];
+    const known = new Set([...K.visited.ids, cur]), show = new Set(K.scenShow || []), hide = new Set(K.scenHide || []);
+    const name = (id) => ((sc.scenes.find((x) => x.id === id) || {}).name || id);
+    const reach = new Set(); for (const x of sc.scenes) if (x.id === cur) for (const e of x.exits || []) reach.add(e.to); // 지금 장면에서 바로 갈 수 있는 곳
+    const items = [], state = (key) => (hide.has(key) ? 'hide' : show.has(key) ? 'show' : 'auto');
     for (const x of sc.scenes) {
-      const here = x.id === cur, seen = known.has(x.id);
+      const key = 'scene:' + x.id, s1 = state(key), seen = known.has(x.id), detail = s1 === 'show' || (s1 === 'auto' && seen);
       const exits = (x.exits || []).map((e) => `${name(e.to)}${e.condition ? `(${meta(e.condition)})` : ''}`).join(', ');
-      items.push({ key: 'scene:' + x.id, kind: '장소', label: x.name || x.id, here, seen, text: seen ? `${x.name || x.id}${here ? '(지금 여기)' : ''}: ${meta(x.description)}${exits ? ` / 여기서 갈 수 있는 곳: ${exits}` : ''}` : `${x.name || x.id}(아직 가 보지 않음)` });
+      const text = s1 === 'hide' ? '' : detail ? `${x.name || x.id}${x.id === cur ? '(지금 여기)' : ''}: ${meta(x.description)}${exits ? ` / 여기서 갈 수 있는 곳: ${exits}` : ''}` : reach.has(x.id) ? `${x.name || x.id}` : '';
+      items.push({ key, kind: '장소', label: x.name || x.id, here: x.id === cur, seen, state: s1, detail, text, dflt: seen ? '자세히 앎' : reach.has(x.id) ? '이름만 앎' : '모름' });
     }
-    for (const f of sc.facts || []) { const t = meta(f.text); if (t) items.push({ key: 'fact:' + hkey(f.text), kind: '사실', label: t.slice(0, 40), seen: true, text: t }); }
-    for (const n of sc.npcs || []) { const seen = !n.scene || known.has(n.scene); items.push({ key: 'npc:' + (n.id || hkey(n.name)), kind: '사람', label: n.name || n.id, seen, text: seen ? `${n.name}${n.voice ? `: ${meta(n.voice)}` : ''}` : '' }); }
-    for (const it of items) it.hidden = hide.has(it.key);
+    for (const f of sc.facts || []) {
+      const raw = String(f.text || ''); if (!raw.trim() || f.qid || /^\s*\[원문 확인\]/.test(raw)) continue; // GM용 확인 메모는 넣지 않는다
+      const key = 'fact:' + hkey(raw), s1 = state(key);
+      items.push({ key, kind: '사실', label: meta(raw).slice(0, 60), state: s1, text: s1 === 'show' ? meta(raw) : '', dflt: '모름' });
+    }
+    for (const n of sc.npcs || []) {
+      const key = 'npc:' + (n.id || hkey(n.name)), s1 = state(key), seen = !n.scene || known.has(n.scene), on = s1 === 'show' || (s1 === 'auto' && seen);
+      items.push({ key, kind: '사람', label: n.name || n.id, seen, state: s1, text: on ? `${n.name}${n.voice ? `: ${meta(n.voice)}` : ''}` : '', dflt: seen ? '앎' : '모름' });
+    }
     return { items, st };
   }
-  function scenBlock() { // 시나리오 정보 연동: 지나온 장면·현재 장면은 자세히, 안 간 장면은 이름만. 찾은 단서와 상황 유형도 반영
-    if (!K.settings.scenLink) return '';
-    const { items, st } = scenItems(); if (!st) return '';
-    const use = items.filter((i) => !i.hidden && i.text);
-    const places = use.filter((i) => i.kind === '장소'), facts = use.filter((i) => i.kind === '사실'), people = use.filter((i) => i.kind === '사람' && i.seen);
-    const r = st.reader || {}, clues = (r.clues_found || []).map((c) => meta(typeof c === 'string' ? c : c && c.text)).filter(Boolean);
-    const out = ['[이 세계에 대해 네가 아는 것] 네가 원래 알고 있는 정보다. 묻는 말에 필요한 만큼 구체적으로, 자신 있게 쓴다. 여기 없는 세부는 지어내지 않는다.'];
-    if (places.length) out.push(`[장소]\n${places.map((i) => `- ${i.text}`).join('\n')}`);
+  function scenBlock() { // 시나리오 정보 연동: {fixed: 장소·사실·사람(장면이 바뀔 때만 바뀜, 캐시), live: 찾은 것·분위기(자주 바뀜)}
+    if (!K.settings.scenLink) return { fixed: '', live: '' };
+    const { items, st } = scenItems(); if (!st) return { fixed: '', live: '' };
+    const use = items.filter((i) => i.text);
+    const det = use.filter((i) => i.kind === '장소' && i.detail), near = use.filter((i) => i.kind === '장소' && !i.detail);
+    const facts = use.filter((i) => i.kind === '사실'), people = use.filter((i) => i.kind === '사람');
+    const out = ['[이 세계에 대해 네가 아는 것: 진행 상황] 네가 확실히 알고 있는 정보다. 여기와 [기본 안내]에 있는 것은 "확인할 방법이 없다"고 하지 않고, 이름·시간·장소를 넣어 자신 있게 답한다. 여기 없는 세부는 지어내지 않는다.'];
+    if (det.length) out.push(`[장소]\n${det.map((i) => `- ${i.text}`).join('\n')}`);
+    if (near.length) out.push(`[아직 안 가 본 곳 중 지금 갈 수 있는 곳] ${near.map((i) => i.text).join(', ')}`);
     if (facts.length) out.push(`[알려진 사실]\n${facts.map((i) => `- ${i.text}`).join('\n')}`);
     if (people.length) out.push(`[본 적 있는 사람]\n${people.map((i) => `- ${i.text}`).join('\n')}`);
-    if (clues.length) out.push(`[일행이 찾은 것]\n${clues.map((c) => `- ${c}`).join('\n')}`);
+    const r = st.reader || {}, clues = (r.clues_found || []).map((c) => meta(typeof c === 'string' ? c : c && c.text)).filter(Boolean).slice(-12);
+    const live = [];
+    if (clues.length) live.push(`[일행이 찾은 것] ${clues.join(', ')}`);
     const sid = CS.sitId(r.sit), style = SIT_STYLE[sid], mood = String(r.mood || '').trim();
-    if (style || mood) out.push(`[지금 분위기에 맞춘 말하기] ${style || ''}${mood ? ` 지금 분위기: ${mood}${/무거|공포|불안|긴장|두려|위험/.test(mood) ? '. 장난을 줄인다.' : '.'}` : ''}`.trim());
-    return out.join('\n');
+    if (style || mood) live.push(`[지금 분위기에 맞춘 말하기] ${style || ''}${mood ? ` 지금 분위기: ${mood}${/무거|공포|불안|긴장|두려|위험/.test(mood) ? '. 장난을 줄인다.' : '.'}` : ''}`.trim());
+    return { fixed: out.length > 1 ? out.join('\n') : '', live: live.join('\n') };
   }
+  const scenFacts = () => { const { items } = scenItems(); return items.filter((i) => i.kind === '사실' && i.text).map((i) => i.text); };
   function gmBlock() { // 진행 내용 연동: 메인에서 GM이 말해 확정된 사실 + 현재 위치·상황을 KEY가 아는 것으로 넣는다
     if (!K.settings.gmLink || typeof gm !== 'function') return '';
     let st = null; try { st = gm(); } catch { st = null; }
     if (!st) return '';
-    const facts = (st.ledger || []).filter((f) => f && f.status === 'confirmed' && String(f.text || '').trim()).map((f) => `- ${meta(String(f.text).slice(0, 200))}`).slice(-60);
+    const lz = (t) => String(t).replace(/[\s"'“”‘’.,。·\-]/g, ''), seenFacts = new Set(K.settings.scenLink ? scenFacts().map(lz) : []);
+    const facts = (st.ledger || []).filter((f) => f && f.status === 'confirmed' && String(f.text || '').trim()).map((f) => meta(String(f.text).slice(0, 200))).filter((t) => !seenFacts.has(lz(t))).slice(-20).map((t) => `- ${t}`); // 최근 20개, 시나리오 사실과 겹치는 문장은 뺀다
     const r = st.reader || {}, where = meta(r.where), sit = meta(r.situation); // GM용 낱말(PL·PC)은 '일행'으로
     if (!facts.length && !where && !sit) return '';
     return ['[네가 지금까지 보고 들은 것] 일행과 함께 다니며 직접 보고 들은 것이다. 묻는 말에 필요할 때만 자연스럽게 쓰고 목록을 그대로 읊지 않는다. 여기에 없는 일은 지어내지 않는다.',
@@ -147,6 +163,10 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   function tonesAll() { // 기본 프리셋(key-modes.json, 화면에서 고친 것은 덮어쓰기) + 직접 만든 프리셋
     const base = (modes().tones || []).map((t) => { const o = (K.toneEdits || {})[t.id]; return { id: t.id, label: (o && o.label) || t.label, menu: t.menu || t.label, prompt: (o && o.prompt) || t.prompt, custom: false, edited: !!o }; });
     return base.concat((K.customTones || []).map((t) => ({ id: t.id, label: t.label, menu: t.label, prompt: t.prompt, custom: true })));
+  }
+  function tonePrompt(t, open) { // 지금 모드에 필요한 예시만 넣는다: 일반 지식 예시는 일반 지식 허용 때만(토큰 절약)
+    const p = String(t.prompt || '');
+    return open ? p : p.replace(/\n\[예시: 일반 지식\][\s\S]*?(?=\n\[|$)/, '');
   }
   function toneNow() { const all = tonesAll(); return all.find((t) => t.id === K.tone) || all[0] || { id: '', label: '', prompt: '' }; }
   const isReveal = () => !!(mdef()[K.mode] && mdef()[K.mode].standalone); // 정체 폭로 모드
@@ -166,6 +186,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
       scenario: K.scenario, scenarios: scenarioList(), scenarioTitle: (scenarioList().find((x) => x.id === K.scenario) || {}).title || K.scenario,
       gmLink: !!K.settings.gmLink, gmPreview: K.settings.gmLink ? gmBlock() : '', scenLink: !!K.settings.scenLink,
       scenarioPrompt: commonText(), scenarioPromptEdited: !!(K.commonEdit || '').trim(), scenarioOpenPrompt: openText(), scenarioOpenEdited: !!(K.openEdit || '').trim(), hasBank: Object.values(mdef()).some((m) => m.bank), infoTitle: d.infoTitle || '',
+      lastUsage: K.lastUsage || null,
       mode: K.mode, paused: K.paused, auto: K.auto, draft: K.draft, memo: K.memo, summary: K.summary, busy, settings: K.settings, usage: K.usage, calls: K.calls, link: K.link,
       keyName: K.settings.keyName || d.name || 'KEY', mock: L.MOCK,
       tone: K.tone, tones: tonesAll().map((t) => ({ id: t.id, label: t.label, custom: t.custom, edited: !!t.edited })), tonePrompt: toneNow().prompt, toneLabel: toneNow().label,
@@ -184,17 +205,19 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
     const open = !!K.settings.openKnowledge && !m.standalone && !m.bank; // 일반 지식 답변 허용: 이곳의 일은 거절하고 일반 지식만 답한다(1-2일차 모드는 자체 규칙이라 적용하지 않는다)
     const blocks = [];
     let body = '';
-    if (m.standalone) body = m.prompt + (K.settings.revealTone === 'own' && d.revealTone ? `\n${d.revealTone}` : ''); // 정체 폭로: 공통 규칙·고정 거짓 답을 쓰지 않는다. 말투는 설정에 따라 프리셋 유지(기본) 또는 니알라토텝 고유
-    else if (open) blocks.push({ text: openText(), cache: true });
+    const worldText = d.world ? `\n\n${d.world}` : ''; // 팩의 기본 안내(공개 정보): 모든 모드에 들어간다
+    if (m.standalone) { body = m.prompt + (K.settings.revealTone === 'own' && d.revealTone ? `\n${d.revealTone}` : ''); if (d.world) blocks.push({ text: d.world, cache: true }); } // 정체 폭로: 공통 규칙·고정 거짓 답을 쓰지 않는다. 말투는 설정에 따라 프리셋 유지(기본) 또는 니알라토텝 고유
+    else if (open) blocks.push({ text: openText() + worldText, cache: true });
     else {
       const lies = (d.lies || []).map((x) => `- 질문: ${x.q}\n  답: ${x.a}`).join('\n');
-      blocks.push({ text: `${commonText()}${lies ? `\n\n[고정 거짓 답변 목록]\n${lies}` : ''}`, cache: true });
+      blocks.push({ text: `${commonText()}${worldText}${lies ? `\n\n[고정 거짓 답변 목록]\n${lies}` : ''}`, cache: true });
       const ids = Array.isArray(m.chain) ? m.chain : Array.from({ length: n }, (_, k) => k + 1).filter((i) => i === 1 || (M[i] && M[i].stack)); // 모드가 어떤 단계를 겹쳐 쓰는지(chain)
       body = ids.map((i) => (M[i] && M[i].prompt) || '').join('\n');
     }
     let modeText = open ? '' : `[현재 단계: ${m.label || n}]\n${body}`;
-    if (!m.standalone || K.settings.revealTone !== 'own') { const t = toneNow(); modeText += `${modeText ? '\n\n' : ''}[말투 프리셋: ${t.label}]\n${d.toneRule || ''}\n${t.prompt}`; } // 정체 폭로는 '니알라토텝 고유' 설정일 때만 프리셋을 붙이지 않는다
+    if (!m.standalone || K.settings.revealTone !== 'own') { const t = toneNow(); modeText += `${modeText ? '\n\n' : ''}[말투 프리셋: ${t.label}]\n${d.toneRule || ''}\n${tonePrompt(t, open)}`; } // 정체 폭로는 '니알라토텝 고유' 설정일 때만 프리셋을 붙이지 않는다
     blocks.push({ text: modeText, cache: true });
+    const world = scenBlock(); if (world.fixed) blocks.push({ text: world.fixed, cache: true }); // 장면이 바뀔 때만 바뀌므로 캐시(앞의 블록 캐시는 그대로 산다)
     if (m.bank) { // 1-2일차: 바뀌는 내용(공개한 정보, 출제된 질문)은 캐시 밖에 둔다
       const opened = (K.info || []).filter((x) => x.open);
       const q = activeQuestion();
@@ -202,7 +225,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
       if (q) parts.push(questionBlock(q));
       blocks.push({ text: parts.join('\n\n') });
     }
-    const world = scenBlock(); if (world) blocks.push({ text: world }); // 시나리오 정보(진행에 따라 늘어남): 모든 모드에 같게, 자주 바뀌므로 캐시 밖
+    if (world.live) blocks.push({ text: world.live }); // 찾은 것·분위기: 자주 바뀌므로 캐시 밖
     const known = gmBlock(); if (known) blocks.push({ text: known }); // 자주 바뀌므로 캐시 밖에 둔다(모든 모드에 같게)
     const fmt = (open ? d.formatOpen : K.settings.replyAll ? d.formatAll : '') || d.format || '[출력 형식] 채팅에 그대로 보낼 말만 쓴다.';
     blocks.push({ text: fmt + (note ? `\n${note}` : '') });
@@ -239,8 +262,9 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   const trimSentence = (t) => { const m = String(t).match(/^[\s\S]*[.!?…~♪)]/); return m ? m[0] : t; }; // 길이 상한에 걸려 끊겼을 때 마지막 완결 문장까지만
   const keyName = () => K.settings.keyName || modes().name || 'KEY';
   function userFor() {
-    const keep = num(K.settings.keep, 6, 60, 20);
-    const lines = K.log.slice(-keep).map((m) => (m.role === 'key' ? `${keyName()}(너): ${m.text}` : `${m.name || '참가자'}: ${m.text}`));
+    const keep = num(K.settings.keep, 6, 60, 12);
+    const cut = (t, n) => (String(t).length > n ? String(t).slice(0, n) + '…' : String(t)); // 지난 답은 짧게만 다시 넣는다(토큰 절약)
+    const lines = K.log.slice(-keep).map((m, i, a) => (m.role === 'key' ? `${keyName()}(너): ${cut(m.text, 150)}` : `${m.name || '참가자'}: ${i === a.length - 1 ? m.text : cut(m.text, 200)}`));
     const lastPL = [...K.log].reverse().find((m) => m.role === 'pl');
     return [`[운영 메모(비공개, 말하지 않는다)] ${K.memo.trim() || '(없음)'}`, `[지금까지 요약] ${K.summary || '(없음)'}`, `[최근 대화]\n${lines.join('\n') || '(없음)'}`,
       `[지시] 마지막 참가자 발언${lastPL ? `(${lastPL.name || '참가자'})` : ''}에 ${keyName()}로서 답한다.`].join('\n');
@@ -314,7 +338,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
     busy = true; push();
     const g = gen;
     try {
-      const addUsage = (r) => { const u = K.usage; u.n++; u.input += r.usage.input; u.cacheRead += r.usage.cacheRead; u.cacheWrite += r.usage.cacheWrite; u.output += r.usage.output; u.ms += r.usage.ms || 0; };
+      const addUsage = (r) => { K.lastUsage = { input: r.usage.input, cacheRead: r.usage.cacheRead, cacheWrite: r.usage.cacheWrite, output: r.usage.output, at: Date.now() }; const u = K.usage; u.n++; u.input += r.usage.input; u.cacheRead += r.usage.cacheRead; u.cacheWrite += r.usage.cacheWrite; u.output += r.usage.output; u.ms += r.usage.ms || 0; };
       const gen1 = async (note) => { const r = await L.keyRun({ system: systemFor(note), user: userFor(), maxTokens: 1500 }); addUsage(r); return r; };
       let r = await gen1(), ex = extractAnswer(r.text);
       if (g !== gen) { busy = false; push(); return; } // 그사이 시나리오·모드가 바뀌었으면 이 답은 버린다(다른 시나리오 기록에 섞이지 않게)
@@ -348,7 +372,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
 
   async function compactMaybe() { // 오래된 줄이 쌓이면 요약으로 접는다 (최근 keep줄은 그대로 프롬프트에 들어간다)
     if (compacting) return;
-    const keep = num(K.settings.keep, 6, 60, 20);
+    const keep = num(K.settings.keep, 6, 60, 12);
     const old = K.log.slice(0, Math.max(0, K.log.length - keep)).filter((m) => m.seq > K.summarizedSeq);
     if (old.length < 20) return;
     compacting = true;
@@ -438,11 +462,12 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
 
     // --- 조작판 화면이 쓰는 경로 ---
     'GET /api/key/state': async (req, res) => json(res, 200, view()),
-    'GET /api/key/scen': async (req, res) => { const { items } = scenItems(); json(res, 200, { on: !!K.settings.scenLink, items: items.map(({ key, kind, label, here, seen, hidden }) => ({ key, kind, label, here, seen, hidden })), text: K.settings.scenLink ? scenBlock() : '' }); },
-    'POST /api/key/scen/hide': async (req, res) => { // 항목별 'KEY에게 숨기기'
-      const b = await rd(req), k = String(b.key || '').slice(0, 80); if (!k) return json(res, 400, { error: 'key' });
-      const set = new Set(K.scenHide || []); if (b.hide) set.add(k); else set.delete(k); K.scenHide = [...set].slice(-500);
-      push(); json(res, 200, { ok: true });
+    'GET /api/key/scen': async (req, res) => { const { items } = scenItems(); json(res, 200, { on: !!K.settings.scenLink, items: items.map(({ key, kind, label, here, seen, state, dflt }) => ({ key, kind, label, here, seen, state, dflt })), text: K.settings.scenLink ? [scenBlock().fixed, scenBlock().live].filter(Boolean).join('\n') : '' }); },
+    'POST /api/key/scen/set': async (req, res) => { // 항목별 기본 / 알림 / 숨김
+      const b = await rd(req), k = String(b.key || '').slice(0, 80), v = ['auto', 'show', 'hide'].includes(b.state) ? b.state : 'auto'; if (!k) return json(res, 400, { error: 'key' });
+      const hs = new Set(K.scenHide || []), ss = new Set(K.scenShow || []); hs.delete(k); ss.delete(k);
+      if (v === 'hide') hs.add(k); if (v === 'show') ss.add(k);
+      K.scenHide = [...hs].slice(-500); K.scenShow = [...ss].slice(-500); push(); json(res, 200, { ok: true });
     },
     'GET /api/key/known': async (req, res) => json(res, 200, { on: !!K.settings.gmLink, text: K.settings.gmLink ? gmBlock() : '' }), // 연동 미리보기만 새로 읽기
     'POST /api/key/mode': async (req, res) => {

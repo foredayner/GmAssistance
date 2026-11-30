@@ -1390,7 +1390,8 @@ function renderKey() {
     el('span', linkOk ? 'kok' : 'kwarn', linkOk ? '● 유저스크립트 연결됨' : '● 유저스크립트 신호 없음'),
     document.createTextNode(` · 마지막 신호 ${ago(KS.link && KS.link.at)} · 입력창 ${KS.link && KS.link.input ? '찾음' : '못 찾음'} · 앱 탭 ${KS.link && KS.link.tab ? '찾음' : '못 찾음' + (KS.link && KS.link.tabs ? ` (보이는 탭: ${KS.link.tabs.replace(/\|/g, ', ')})` : '')}${KS.mock ? ' · 목업 모드(API 키 없음)' : ''}${KS.busy ? ' · 생각 중…' : ''}`));
   const u = KS.usage || {};
-  $('kusage').textContent = `호출 ${KS.calls}회 · 입력 ${(u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0)} · 출력 ${u.output || 0} 토큰 (이번 세션)`;
+  const lu = KS.lastUsage, lin = lu ? (lu.input || 0) + (lu.cacheRead || 0) + (lu.cacheWrite || 0) : 0;
+  $('kusage').textContent = `호출 ${KS.calls}회 · 입력 ${(u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0)} · 출력 ${u.output || 0} 토큰 (이번 세션)` + (lu ? ` · 마지막 호출 입력 ${lin} 토큰 (캐시 읽기 ${lin ? Math.round((lu.cacheRead || 0) / lin * 100) : 0}%)` : '');
   const lg = $('klog'); lg.textContent = '';
   KS.log.forEach((m) => { const d = el('div', 'msg' + (m.role === 'key' ? ' key' : '')); d.appendChild(el('span', 'who', m.role === 'key' ? KS.keyName : (m.name || '—'))); d.appendChild(document.createTextNode(m.text)); lg.appendChild(d); });
   lg.scrollTop = 1e9;
@@ -1485,11 +1486,13 @@ async function kScen() { // KEY가 아는 시나리오 정보 목록(항목별 �
   let r; try { r = await (await fetch('/api/key/scen')).json(); } catch { return; }
   const box = $('kscllist'); box.textContent = '';
   if (!r.items.length) box.appendChild(el('div', 'muted small', 'GM 보조에 구조화된 시나리오가 없어요'));
+  const ST = { auto: '기본', show: '알림', hide: '숨김' };
   r.items.forEach((it) => {
-    const row = el('div', 'kitem' + (it.hidden ? '' : ' open')); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!it.hidden; cb.title = '체크하면 KEY에게 숨겨요';
-    cb.onchange = async () => { await api('key/scen/hide', { key: it.key, hide: cb.checked }); kScen(); };
-    const lb = el('label', null); lb.appendChild(cb); lb.appendChild(document.createTextNode(` 숨기기 · [${it.kind}] ${it.label}${it.here ? ' (지금 여기)' : it.kind !== '사실' && !it.seen ? ' (아직 모름)' : ''}`));
-    row.appendChild(lb); box.appendChild(row);
+    const row = el('div', 'kitem' + (it.state === 'hide' ? '' : it.state === 'show' ? ' open' : ''));
+    const sel = el('select'); Object.entries(ST).forEach(([v, t]) => { const o = el('option', null, v === 'auto' ? `기본(${it.dflt})` : t); o.value = v; if (v === it.state) o.selected = true; sel.appendChild(o); });
+    sel.title = '기본: 장소는 지나온 곳만 자세히, 사람은 본 사람만, 사실은 넘기지 않음 / 알림: 지금 바로 KEY에게 알림 / 숨김: KEY에게 넘기지 않음';
+    sel.onchange = async () => { await api('key/scen/set', { key: it.key, state: sel.value }); kScen(); };
+    row.append(sel, document.createTextNode(` [${it.kind}] ${it.label}${it.here ? ' (지금 여기)' : ''}`)); box.appendChild(row);
   });
   $('ksclpre').textContent = r.text || '(지금 KEY에게 넘어가는 시나리오 정보가 없어요)';
 }

@@ -64,8 +64,8 @@
     <div class="row2"><label title="켜면 이 방의 모든 PL 발언에 답합니다(질문·잡담 모두). 끄면 KEY에게 한 말이 아닌 것 같을 때 답하지 않습니다"><input type="checkbox" id="kall"> 모든 발언에 답하기</label><label title="켜면 연구소 밖의 일반 지식(수학·역사·상식 등)에는 길게 답하고, 이곳의 일(층·출구·코드 등)에는 답하지 않습니다. 켜져 있는 동안 고정 거짓 답변 표는 쓰지 않아요"><input type="checkbox" id="kopen"> 일반 지식 답변 허용</label><label title="직접 보내기·고정 문구를 현재 말투 프리셋으로 바꿔서 보냅니다(4번 모드에서는 니알라토텝 말투)"><input type="checkbox" id="kconv"> 보낼 때 말투 변환</label></div>
     <div class="row2"><label title="켜면 메인(진행 탭)에서 GM 보조가 확정한 사실 장부와 현재 위치·상황을 KEY가 아는 것으로 씁니다. 시나리오마다 따로 켜고 꺼요"><input type="checkbox" id="kgm"> 진행 내용 연동</label><span class="muted small">메인에서 이야기가 진행될수록 KEY가 아는 게 늘어나요</span></div>
     <div class="row2"><label title="켜면 GM 보조에 넣은 시나리오(구조화 결과)에서 장소·이동 경로·사실·사람의 겉모습을 KEY가 압니다. 비밀·NPC 속사정·단서·진행 힌트는 넣지 않아요. 지나온 장면만 자세히 알고, 상황 유형·분위기에 따라 말하는 방식이 바뀌어요"><input type="checkbox" id="kscl"> 시나리오 정보 연동</label><span class="muted small">비밀·단서는 빼고, 지나온 곳만 자세히 알아요</span></div>
-    <details id="ksclbox"><summary class="muted small">KEY가 아는 시나리오 정보 (항목별 숨기기)</summary>
-      <div class="row2"><button id="ksclre" class="ghost">새로 불러오기</button><span class="muted small">세션 전에 훑어보고, 비밀이 섞인 항목은 숨기기를 체크하세요</span></div>
+    <details id="ksclbox"><summary class="muted small">KEY가 아는 시나리오 정보 (항목별 기본 / 알림 / 숨김)</summary>
+      <div class="row2"><button id="ksclre" class="ghost">새로 불러오기</button><span class="muted small">사실은 기본으로 넘기지 않아요. 알려도 되는 것만 "알림"으로 바꾸세요</span></div>
       <div id="kscllist"></div>
       <pre id="ksclpre" class="muted small" style="white-space:pre-wrap;margin:4px 0"></pre>
     </details>
