@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GM 보조 채팅 연결
 // @namespace    gm-assistant
-// @version      1.2
+// @version      1.3
 // @description  CCFOLIA / Roll20 / Foundry VTT 채팅을 GM 보조 앱으로 보냅니다 (읽기만 하고, 사이트에는 아무것도 쓰지 않습니다)
 // @match        https://ccfolia.com/rooms/*
 // @match        https://app.roll20.net/editor*
@@ -191,12 +191,46 @@ __FOUNDRY_MATCHES__
     label.innerHTML = '<span style="color:' + m[0] + '">●</span> GM보조 ' + m[1] + ' · ' + sent + '건';
     label.title = '클릭하면 일시정지/재개';
   }
+
+  // ---------- 패널 끌기(마우스·터치·펜) ----------
+  function makeDraggable(box, handle, storeKey) {
+    const def = { left: box.style.left, right: box.style.right, top: box.style.top, bottom: box.style.bottom };
+    let dragged = false;
+    const place = (l, t) => { box.style.left = l + 'px'; box.style.top = t + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; };
+    const clamp = () => { const r = box.getBoundingClientRect(); place(Math.max(0, Math.min(innerWidth - r.width, r.left)), Math.max(0, Math.min(innerHeight - r.height, r.top))); };
+    try { const sp = JSON.parse(localStorage.getItem(storeKey) || 'null'); if (sp && Number.isFinite(sp.l) && Number.isFinite(sp.t)) { place(sp.l, sp.t); clamp(); } } catch (e) { /* 저장소를 못 쓰면 기본 위치 */ }
+    handle.style.touchAction = 'none'; handle.style.cursor = 'move'; // 터치로 끌 때 페이지가 같이 스크롤되지 않게
+    handle.addEventListener('pointerdown', (e) => {
+      if ((e.button || 0) > 0 || (e.target.closest && e.target.closest('button,input,textarea,label,a,select'))) return;
+      const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; let moved = false;
+      const mv = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (!moved && Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) < 5) return;
+        moved = true; ev.preventDefault();
+        place(Math.max(0, Math.min(innerWidth - box.offsetWidth, ev.clientX - dx)), Math.max(0, Math.min(innerHeight - box.offsetHeight, ev.clientY - dy)));
+      };
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        if (moved) { dragged = true; setTimeout(() => { dragged = false; }, 80); try { localStorage.setItem(storeKey, JSON.stringify({ l: parseInt(box.style.left, 10), t: parseInt(box.style.top, 10) })); } catch (er) { /* 무시 */ } }
+      };
+      document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+    window.addEventListener('resize', () => { if (box.style.top) clamp(); }); // 창 크기가 바뀌어 화면 밖으로 벗어나면 안쪽으로 당긴다
+    return {
+      isDragged: () => dragged,
+      reset: () => { try { localStorage.removeItem(storeKey); } catch (e) { /* 무시 */ } box.style.left = def.left; box.style.right = def.right; box.style.top = def.top; box.style.bottom = def.bottom; },
+    };
+  }
+  const drag = makeDraggable(box, box, 'gmAssistPos');
+  const rsBtn = document.createElement('button'); rsBtn.textContent = '↺'; rsBtn.title = '패널 위치 초기화';
+  rsBtn.style.cssText = diagBtn.style.cssText; rsBtn.onclick = () => drag.reset(); box.appendChild(rsBtn);
   label.style.cursor = 'pointer';
-  label.onclick = () => { paused = !paused; if (!paused) { prev = null; t0 = Date.now(); } render(); };
+  label.onclick = () => { if (drag.isDragged()) return; paused = !paused; if (!paused) { prev = null; t0 = Date.now(); } render(); };
   diagBtn.onclick = () => {
     const els = adapter.items();
     const gw = (typeof unsafeWindow !== 'undefined' && unsafeWindow.game) || null;
-    const info = { ver: '1.2', site: SITE, foundry: gw ? { version: gw.version || '', system: gw.system && gw.system.id || '' } : undefined, path: location.pathname, itemCount: els.length, parsedLast3: lastRows.slice(-3), htmlLast3: els.slice(-3).map((e) => e.outerHTML.slice(0, 2500)), tabs: Array.from(document.querySelectorAll('[role="tab"]')).slice(0, 8).map((t) => textOf(t) + (t.getAttribute('aria-selected') === 'true' ? ' *' : '')) };
+    const info = { ver: '1.3', site: SITE, foundry: gw ? { version: gw.version || '', system: gw.system && gw.system.id || '' } : undefined, path: location.pathname, itemCount: els.length, parsedLast3: lastRows.slice(-3), htmlLast3: els.slice(-3).map((e) => e.outerHTML.slice(0, 2500)), tabs: Array.from(document.querySelectorAll('[role="tab"]')).slice(0, 8).map((t) => textOf(t) + (t.getAttribute('aria-selected') === 'true' ? ' *' : '')) };
     const s = JSON.stringify(info, null, 1);
     try { GM_setClipboard(s); } catch (e) { try { navigator.clipboard.writeText(s); } catch (e2) { console.log(s); } }
     label.textContent = '진단 정보를 복사했어요. 채팅에 붙여넣어 주세요';

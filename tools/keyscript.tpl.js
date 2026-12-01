@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GM 보조 KEY 채팅 연결 (앱 AI)
 // @namespace    gm-assistant-key
-// @version      1.2
+// @version      1.3
 // @description  CCFOLIA의 "앱" 채팅 탭을 읽어 GM 보조 앱으로 보내고, 앱이 만든 KEY의 답을 채팅창에 보냅니다. AI 전용 브라우저 프로필에만 설치하세요.
 // @match        https://ccfolia.com/rooms/*
 // @grant        GM_xmlhttpRequest
@@ -185,31 +185,46 @@
     label.innerHTML = '<span style="color:' + m[0] + '">●</span> KEY ' + m[1] + ' · 읽음 ' + readCount + ' · 보냄 ' + sent;
     label.title = '타이머: ' + timerKind + ' · 클릭하면 일시정지/재개 (일시정지 중에는 읽지도 보내지도 않아요)';
   }
-  // 기존 GM 보조 스크립트의 표시(왼쪽 아래)와 겹치지 않게 기본 위치를 위로 올리고, 끌어서 옮길 수 있게 한다(위치는 기억한다)
-  try { const sp = JSON.parse(localStorage.getItem('keyAiPos') || 'null'); if (sp && Number.isFinite(sp.l) && Number.isFinite(sp.t)) { box.style.left = Math.max(0, Math.min(innerWidth - 60, sp.l)) + 'px'; box.style.top = Math.max(0, Math.min(innerHeight - 30, sp.t)) + 'px'; box.style.bottom = 'auto'; } } catch (e) { /* 저장소를 못 쓰면 기본 위치 */ }
-  let dragged = false;
-  box.addEventListener('mousedown', (e) => {
-    if (e.target.tagName === 'BUTTON') return;
-    const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; let moved = false;
-    const mv = (ev) => {
-      if (!moved && Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) < 5) return;
-      moved = true;
-      box.style.left = Math.max(0, Math.min(innerWidth - box.offsetWidth, ev.clientX - dx)) + 'px';
-      box.style.top = Math.max(0, Math.min(innerHeight - box.offsetHeight, ev.clientY - dy)) + 'px';
-      box.style.bottom = 'auto';
+
+  // ---------- 패널 끌기(마우스·터치·펜) ----------
+  function makeDraggable(box, handle, storeKey) {
+    const def = { left: box.style.left, right: box.style.right, top: box.style.top, bottom: box.style.bottom };
+    let dragged = false;
+    const place = (l, t) => { box.style.left = l + 'px'; box.style.top = t + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; };
+    const clamp = () => { const r = box.getBoundingClientRect(); place(Math.max(0, Math.min(innerWidth - r.width, r.left)), Math.max(0, Math.min(innerHeight - r.height, r.top))); };
+    try { const sp = JSON.parse(localStorage.getItem(storeKey) || 'null'); if (sp && Number.isFinite(sp.l) && Number.isFinite(sp.t)) { place(sp.l, sp.t); clamp(); } } catch (e) { /* 저장소를 못 쓰면 기본 위치 */ }
+    handle.style.touchAction = 'none'; handle.style.cursor = 'move'; // 터치로 끌 때 페이지가 같이 스크롤되지 않게
+    handle.addEventListener('pointerdown', (e) => {
+      if ((e.button || 0) > 0 || (e.target.closest && e.target.closest('button,input,textarea,label,a,select'))) return;
+      const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; let moved = false;
+      const mv = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (!moved && Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) < 5) return;
+        moved = true; ev.preventDefault();
+        place(Math.max(0, Math.min(innerWidth - box.offsetWidth, ev.clientX - dx)), Math.max(0, Math.min(innerHeight - box.offsetHeight, ev.clientY - dy)));
+      };
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        if (moved) { dragged = true; setTimeout(() => { dragged = false; }, 80); try { localStorage.setItem(storeKey, JSON.stringify({ l: parseInt(box.style.left, 10), t: parseInt(box.style.top, 10) })); } catch (er) { /* 무시 */ } }
+      };
+      document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+    window.addEventListener('resize', () => { if (box.style.top) clamp(); }); // 창 크기가 바뀌어 화면 밖으로 벗어나면 안쪽으로 당긴다
+    return {
+      isDragged: () => dragged,
+      reset: () => { try { localStorage.removeItem(storeKey); } catch (e) { /* 무시 */ } box.style.left = def.left; box.style.right = def.right; box.style.top = def.top; box.style.bottom = def.bottom; },
     };
-    const up = () => {
-      document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
-      if (moved) { dragged = true; setTimeout(() => { dragged = false; }, 80); try { localStorage.setItem('keyAiPos', JSON.stringify({ l: parseInt(box.style.left, 10), t: parseInt(box.style.top, 10) })); } catch (er) { /* 무시 */ } }
-    };
-    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
-  });
+  }
+  const drag = makeDraggable(box, box, 'keyAiPos'); // 위치는 기억한다(예전 저장값 그대로 사용)
+  const rsBtn = document.createElement('button'); rsBtn.textContent = '↺'; rsBtn.title = '패널 위치 초기화';
+  rsBtn.style.cssText = diagBtn.style.cssText; rsBtn.onclick = () => drag.reset(); box.appendChild(rsBtn);
   label.style.cursor = 'pointer';
-  label.onclick = () => { if (dragged) return; paused = !paused; if (!paused) { prev = null; t0 = Date.now(); } render(); };
+  label.onclick = () => { if (drag.isDragged()) return; paused = !paused; if (!paused) { prev = null; t0 = Date.now(); } render(); };
   diagBtn.onclick = () => {
     const input = findInput(), form = input && input.closest('form');
     const info = {
-      ver: '1.2', path: location.pathname, tabName, keyName, selectedTab: selectedTab() ? tabLabel(selectedTab()) : null, timer: timerKind,
+      ver: '1.3', path: location.pathname, tabName, keyName, selectedTab: selectedTab() ? tabLabel(selectedTab()) : null, timer: timerKind,
       tabs: allTabs().slice(0, 10).map((t) => tabLabel(t) + (t.classList.contains('Mui-selected') ? ' *' : '')),
       input: input ? input.outerHTML.slice(0, 600) : null,
       form: form ? form.outerHTML.slice(0, 2500) : null,

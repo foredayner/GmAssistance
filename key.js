@@ -179,7 +179,7 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
 
   // ----- 짤(이미지 이모티콘): 답 끝의 [짤: 이름]을 떼어 내고, 그 글이 실제로 전송된 뒤에 방장 창(KEYMeme)이 띄우도록 대기열에 넣는다 -----
   const memeNorm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
-  const stripMemePre = (s) => String(s || '').replace(/^\s*[-*•·]\s*/, '').replace(/^\s*짤\s*[:：]\s*/, '').trim();
+  const stripMemePre = (s) => String(s || '').replace(/^\s*[-*•·]\s*/, '').replace(/^\s*(?:짤\s*[:：]\s*|_+\s*)/, '').trim(); // 목록에는 이름만 쓴다('_이름'·'짤:이름' 접두어는 뗀다)
   function parseMemeLine(l) { // "이름 - 쓸 상황" / "이름: 쓸 상황" / "이름 | 쓸 상황" / "이름"
     const t = stripMemePre(l); if (!t) return null;
     const m = t.match(/^(.*?)\s*(?:[:：|]|\s[-–—]\s)\s*(.*)$/);
@@ -196,16 +196,25 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
   const memeOnNow = () => !!K.settings.memeOn && !isReveal() && memeList().length > 0;
   function memeBlock() { // 프롬프트에 넣는 안내(바뀌지 않으므로 모드 블록 안에 넣어 캐시된다)
     if (!memeOnNow()) return '';
-    return `[짤 사용] 아래 짤이 있다. 어울리는 순간에만 <답> 안의 문장 맨 끝에 [짤: 이름]을 한 번 붙일 수 있다. 짤은 글자가 아니라 그림으로 따로 뜬다.\n- 대부분의 답에는 붙이지 않는다. 대여섯 번에 한 번 정도, 감정이나 상황이 분명할 때만 쓴다.\n- 목록에 있는 이름만 그대로 쓴다. 짤의 이름이나 짤을 쓴다는 말은 글로 하지 않는다.\n${memeList().map((m) => `- ${m.name}${m.use ? `: ${m.use}` : ''}`).join('\n')}`;
+    return `[짤 사용] 아래 짤이 있다. 어울리는 순간에만 <답> 안의 문장 맨 끝에 [짤: 이름]을 한 번 붙일 수 있다. 짤은 글자가 아니라 그림으로 따로 뜬다.\n- 형식은 반드시 대괄호 한 가지다: [짤: 이름]. 꺾쇠<>·소괄호()·따옴표는 쓰지 않는다. 예) 문장 끝에 ' [짤: ${memeList()[0].name}]'\n- 대부분의 답에는 붙이지 않는다. 대여섯 번에 한 번 정도, 감정이나 상황이 분명할 때만 쓴다.\n- 목록에 있는 이름만 그대로 쓴다. 짤의 이름이나 짤을 쓴다는 말은 글로 하지 않는다.\n${memeList().map((m) => `- ${m.name}${m.use ? `: ${m.use}` : ''}`).join('\n')}`;
   }
-  const MEME_RE = /\[\s*짤\s*[:：]\s*([^\]\n]{1,40}?)\s*\]/g;
+  function memeFind(n) { // 이름이 같으면 그것을, 아니면 서로 포함되는 이름이 딱 하나일 때만 그것을 쓴다('시무룩'↔'시무룩함')
+    const x = memeNorm(n), L = memeList(); if (!x) return null;
+    const ex = L.find((m) => memeNorm(m.name) === x); if (ex) return ex;
+    if (x.length < 2) return null;
+    const part = L.filter((m) => { const y = memeNorm(m.name); return y.length >= 2 && (y.includes(x) || x.includes(y)); });
+    return part.length === 1 ? part[0] : null;
+  }
+  const MEME_OPEN = '\\[<(【「『＜（《〈', MEME_CLOSE = '\\]>)】」』＞）》〉'; // 꺾쇠·소괄호·겹낫표 등 모양이 달라도 태그로 본다
+  const MEME_RE = new RegExp(`[${MEME_OPEN}]\\s*짤\\s*[:：]\\s*([^${MEME_CLOSE}\\n]{1,40}?)\\s*[${MEME_CLOSE}]`, 'g');
+  const MEME_TAIL_RE = new RegExp(`[${MEME_OPEN}]\\s*짤\\s*[:：][^${MEME_CLOSE}]*$`);
   function splitMeme(text) { // 답에서 [짤: 이름] 태그를 모두 떼어 낸다(채팅에는 태그가 절대 남지 않는다). 목록에 있는 이름이면 meme으로 돌려준다
     const t = String(text || ''), names = [];
-    if (!/\[\s*짤\s*[:：]/.test(t)) return { text: t, meme: '' };
-    const out = t.replace(MEME_RE, (_, n) => { names.push(n); return ' '; }).replace(/\[\s*짤\s*[:：][^\]]*$/, '').replace(/[ \t]{2,}/g, ' ').trim(); // 닫히지 않은 태그(끊김)도 지운다
+    if (!new RegExp(`[${MEME_OPEN}]\\s*짤\\s*[:：]`).test(t)) return { text: t, meme: '' };
+    const out = t.replace(MEME_RE, (_, n) => { names.push(n); return ' '; }).replace(MEME_TAIL_RE, '').replace(/[ \t]{2,}/g, ' ').trim(); // 닫히지 않은 태그(끊김)도 지운다
     let meme = '';
     if (memeOnNow()) {
-      for (const n of names) { const hit = memeList().find((m) => memeNorm(m.name) === memeNorm(n)); if (hit) { meme = hit.name; break; } }
+      for (const n of names) { const hit = memeFind(n); if (hit) { meme = hit.name; break; } }
       if (names.length && !meme) event(`목록에 없는 짤 태그를 지웠어요: ${names[0]}`, true);
     }
     return { text: out, meme };

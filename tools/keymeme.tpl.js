@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         GM 보조 KEYMeme (짤 스크린 띄우기)
 // @namespace    gm-assistant-keymeme
-// @version      0.3
-// @description  방장(MAIN) 창에서 제목이 '짤:'로 시작하는 스크린 패널을 켰다가 자동으로 끕니다. KEY가 답에 붙인 짤을 GM 보조 앱에서 받아 띄웁니다. 방장 계정의 창에만 설치하세요.
+// @version      0.5
+// @description  방장(MAIN) 창에서 제목이 '_'로 시작하는 스크린 패널을 켰다가 자동으로 끕니다. KEY가 답에 붙인 짤을 GM 보조 앱에서 받아 띄웁니다. 방장 계정의 창에만 설치하세요.
 // @match        https://ccfolia.com/rooms/*
 // @grant        GM_xmlhttpRequest
 // @connect      __HOST__
@@ -20,8 +20,9 @@
 
   // ---------- 설정 ----------
   const CFG_KEY = 'keymeme.cfg';
-  const cfg = { prefix: '짤:', seconds: 8, paused: false };
+  const cfg = { prefix: '_', seconds: 8, paused: false };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); } catch (_) { /* 기본값 */ }
+  if (cfg.prefix === '짤:') cfg.prefix = '_'; // 예전 기본값은 새 기본값('_')으로 옮긴다
   cfg.paused = false; // 일시정지는 저장하지 않고 매번 꺼진 상태로 시작
   const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify({ prefix: cfg.prefix, seconds: cfg.seconds })); } catch (_) { /* 저장 실패는 무시 */ } };
 
@@ -183,7 +184,7 @@
   // ---------- 화면(작은 패널) ----------
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:2147483647;width:300px;background:#222;color:#eee;font:12px sans-serif;border:1px solid #888;border-radius:8px;padding:8px;';
-  box.innerHTML = '<div id="km-head" style="cursor:pointer"><b>KEYMeme</b> <small id="km-sum"></small><button id="km-x" style="float:right">×</button></div>' +
+  box.innerHTML = '<div id="km-head" style="cursor:pointer"><b>KEYMeme</b> <small id="km-sum"></small><button id="km-x" style="float:right">×</button><button id="km-rs" style="float:right;margin-right:4px" title="패널 위치 초기화">↺</button></div>' +
     '<div id="km-body">' +
     '<div style="margin:6px 0">제목 접두어 <input id="km-pre" size="6"> 표시 <input id="km-sec" size="2">초 <label><input type="checkbox" id="km-pause"> 일시정지</label></div>' +
     '<div id="km-btns" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px"></div>' +
@@ -198,8 +199,40 @@
   $('km-pre').onchange = (e) => { cfg.prefix = e.target.value; saveCfg(); renderList(); };
   $('km-sec').onchange = (e) => { const v = Number(e.target.value); cfg.seconds = Number.isFinite(v) && v >= 0 ? v : 8; e.target.value = cfg.seconds; saveCfg(); };
   pauseEl.onchange = (e) => pause(e.target.checked);
+
+  function makeDraggable(box, handle, storeKey) {
+    const def = { left: box.style.left, right: box.style.right, top: box.style.top, bottom: box.style.bottom };
+    let dragged = false;
+    const place = (l, t) => { box.style.left = l + 'px'; box.style.top = t + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; };
+    const clamp = () => { const r = box.getBoundingClientRect(); place(Math.max(0, Math.min(innerWidth - r.width, r.left)), Math.max(0, Math.min(innerHeight - r.height, r.top))); };
+    try { const sp = JSON.parse(localStorage.getItem(storeKey) || 'null'); if (sp && Number.isFinite(sp.l) && Number.isFinite(sp.t)) { place(sp.l, sp.t); clamp(); } } catch (e) { /* 저장소를 못 쓰면 기본 위치 */ }
+    handle.style.touchAction = 'none'; handle.style.cursor = 'move'; // 터치로 끌 때 페이지가 같이 스크롤되지 않게
+    handle.addEventListener('pointerdown', (e) => {
+      if ((e.button || 0) > 0 || (e.target.closest && e.target.closest('button,input,textarea,label,a,select'))) return;
+      const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; let moved = false;
+      const mv = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (!moved && Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) < 5) return;
+        moved = true; ev.preventDefault();
+        place(Math.max(0, Math.min(innerWidth - box.offsetWidth, ev.clientX - dx)), Math.max(0, Math.min(innerHeight - box.offsetHeight, ev.clientY - dy)));
+      };
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        if (moved) { dragged = true; setTimeout(() => { dragged = false; }, 80); try { localStorage.setItem(storeKey, JSON.stringify({ l: parseInt(box.style.left, 10), t: parseInt(box.style.top, 10) })); } catch (er) { /* 무시 */ } }
+      };
+      document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+    window.addEventListener('resize', () => { if (box.style.top) clamp(); }); // 창 크기가 바뀌어 화면 밖으로 벗어나면 안쪽으로 당긴다
+    return {
+      isDragged: () => dragged,
+      reset: () => { try { localStorage.removeItem(storeKey); } catch (e) { /* 무시 */ } box.style.left = def.left; box.style.right = def.right; box.style.top = def.top; box.style.bottom = def.bottom; },
+    };
+  }
+  const drag = makeDraggable(box, $('km-head'), 'keymemePos');
+  $('km-rs').onclick = (e) => { e.stopPropagation(); drag.reset(); };
   $('km-x').onclick = (e) => { e.stopPropagation(); box.remove(); };
-  $('km-head').onclick = () => { const b = $('km-body'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
+  $('km-head').onclick = () => { if (drag.isDragged()) return; const b = $('km-body'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
   const addBtn = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = async () => { try { await fn(); } catch (e) { log('오류: ' + e.message); } }; $('km-btns').appendChild(b); };
 
   const STATE_MSG = { ok: '● 앱 연결됨', err: '● 앱 연결 안 됨', token: '● 토큰 불일치(재설치)' };
@@ -225,7 +258,7 @@
   addBtn('로그 복사', async () => { await navigator.clipboard.writeText(logEl.value); log('(복사했어요)'); });
 
   // ---------- 외부 호출(같은 페이지의 다른 스크립트·콘솔용) ----------
-  const api = { show, hide, hideAll, list: readList, pause, version: '0.3' };
+  const api = { show, hide, hideAll, list: readList, pause, version: '0.5' };
   window.KEYMeme = api; try { if (typeof unsafeWindow !== 'undefined') unsafeWindow.KEYMeme = api; } catch (_) { /* 무시 */ }
 
   // 타이머: 이 창이 가려지거나 최소화돼 크롬이 "숨김 탭"으로 보면 일반 타이머는 최대 1분에 한 번으로 느려진다.
