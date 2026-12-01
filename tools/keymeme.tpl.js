@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GM 보조 KEYMeme (짤 스크린 띄우기)
 // @namespace    gm-assistant-keymeme
-// @version      0.2
+// @version      0.3
 // @description  방장(MAIN) 창에서 제목이 '짤:'로 시작하는 스크린 패널을 켰다가 자동으로 끕니다. KEY가 답에 붙인 짤을 GM 보조 앱에서 받아 띄웁니다. 방장 계정의 창에만 설치하세요.
 // @match        https://ccfolia.com/rooms/*
 // @grant        GM_xmlhttpRequest
@@ -174,10 +174,10 @@
       } finally { polling = false; renderState(); }
     });
   }
-  function reportTitles(l) { // 방의 짤 패널 이름을 앱에 알려 준다(짤 목록을 만들 때 참고용)
+  function reportTitles(l, add) { // 방의 짤 패널 이름을 앱에 알려 준다. add(목록 읽기 버튼)이면 앱의 짤 목록에 없는 이름을 추가·저장하게 한다
     const names = l.map((m) => m.name || m.title), sig = JSON.stringify(names);
-    if (sig === lastTitles) return; lastTitles = sig;
-    req('POST', '/api/key/ext/meme-titles', { titles: names }, () => {});
+    if (!add) { if (sig === lastTitles) return; lastTitles = sig; }
+    req('POST', '/api/key/ext/meme-titles', add ? { titles: names, add: true } : { titles: names }, () => {});
   }
 
   // ---------- 화면(작은 패널) ----------
@@ -208,10 +208,10 @@
     s.textContent = (cfg.paused ? '⏸ 일시정지 · ' : '') + STATE_MSG[state] + (knownN ? ' · 짤 ' + knownN + '개' : '');
     s.style.color = state === 'ok' ? '#7fdc9b' : '#e5a14b';
   }
-  async function renderList() {
+  async function renderList(add) {
     const box2 = $('km-list'); if (!box2) return;
     const l = await readList(); box2.innerHTML = '';
-    knownN = l.length; reportTitles(l); renderState();
+    knownN = l.length; reportTitles(l, add === true); renderState();
     l.forEach((m) => { const b = document.createElement('button'); b.textContent = (m.on ? '● ' : '') + (m.name || m.title); b.onclick = () => show(m.title); box2.appendChild(b); });
   }
   async function diagnose() {
@@ -219,13 +219,13 @@
     const it = items(); log('스크린 줄 ' + it.length + '개 (접두어 "' + cfg.prefix + '")');
     it.forEach((l, i) => log(i + ': [' + primary(l) + '] [' + secondary(l) + '] ' + (isOn(l) ? '켜짐' : '꺼짐') + (memeTitle(l) ? ' ← 짤' : '')));
   }
-  addBtn('목록 읽기', async () => { await renderList(); log('짤 목록을 읽었어요'); });
+  addBtn('목록 읽기', async () => { await renderList(true); log('짤 목록을 읽었어요(앱의 짤 목록에 없는 이름은 추가돼요)'); });
   addBtn('전부 끄기', hideAll);
   addBtn('전체 제목 보기(진단)', diagnose);
   addBtn('로그 복사', async () => { await navigator.clipboard.writeText(logEl.value); log('(복사했어요)'); });
 
   // ---------- 외부 호출(같은 페이지의 다른 스크립트·콘솔용) ----------
-  const api = { show, hide, hideAll, list: readList, pause, version: '0.2' };
+  const api = { show, hide, hideAll, list: readList, pause, version: '0.3' };
   window.KEYMeme = api; try { if (typeof unsafeWindow !== 'undefined') unsafeWindow.KEYMeme = api; } catch (_) { /* 무시 */ }
 
   // 타이머: 이 창이 가려지거나 최소화돼 크롬이 "숨김 탭"으로 보면 일반 타이머는 최대 1분에 한 번으로 느려진다.

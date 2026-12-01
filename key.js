@@ -535,6 +535,14 @@ function create({ dir, L, broadcast, newId, token, gm }) { // gm(): GM 보조(�
     'POST /api/key/ext/meme-titles': async (req, res) => { // 방의 스크린 패널 중 짤 이름을 알려 준다(목록을 만들 때 참고)
       if (!okTok(req)) return json(res, 401, { error: 'token' });
       const b = await rd(req); K.memeTitles = (Array.isArray(b.titles) ? b.titles : []).map((t) => String(t).slice(0, 40)).filter(Boolean).slice(0, 60);
+      if (b.add === true) { // KEYMeme의 "목록 읽기": 짤 목록에 없는 이름을 덧붙여 저장한다(쓸 상황은 임시 문구, 이미 있는 줄은 그대로)
+        const cur = memeList(), have = new Set(cur.map((m) => memeNorm(m.name))), added = [];
+        for (const n of K.memeTitles) { const nm = stripMemePre(n); if (!nm || have.has(memeNorm(nm)) || cur.length + added.length >= 40) continue; have.add(memeNorm(nm)); added.push(nm); }
+        if (added.length) {
+          K.memeEdit = (memeText() + '\n' + added.map((n) => `${n} - ${n} 느낌에 어울릴 때`).join('\n')).trim().slice(0, 3000);
+          event(`짤 목록에 추가했어요: ${added.join(', ')} (쓸 상황은 화면에서 고치세요)`);
+        }
+      }
       push(); json(res, 200, { ok: true });
     },
 
