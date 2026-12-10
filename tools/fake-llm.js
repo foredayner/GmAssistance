@@ -4,6 +4,7 @@ const seen = new Set();
 http.createServer((req, res) => {
   let d = ''; req.on('data', (c) => (d += c));
   req.on('end', () => {
+    if (req.method === 'GET' && String(req.url).startsWith('/v1/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"data":[]}'); } // 키 확인용
     const body = JSON.parse(d);
     const sysText = body.system.map((b) => b.text).join('\n');
     const cached = body.system.filter((b) => b.cache_control);

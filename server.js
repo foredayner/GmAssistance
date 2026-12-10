@@ -986,6 +986,7 @@ const routes = {
   ...KEY.routes,
   'POST /api/mode': async (req, res) => { const b = await readBody(req); if (['gm', 'free', 'log', 'key'].includes(b.mode)) { appMode = b.mode; broadcast('mode', { mode: appMode }); } json(res, 200, { mode: appMode }); },
   'GET /api/mode': async (req, res) => json(res, 200, { mode: appMode }),
+  'GET /api/llm-check': async (req, res) => json(res, 200, { ...(await L.checkKey()), key: L.MOCK ? '' : L.keyMask() }), // 키가 맞는지 확인(토큰 비용 없음)
   'GET /api/saves/list': async (req, res) => json(res, 200, { items: S.list(DATA_DIR) }),
 
   'POST /api/saves/save': async (req, res) => {
@@ -1596,4 +1597,10 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
     res.end(data);
   });
-}).listen(PORT, () => console.log(`GM 보조: http://localhost:${PORT}  (${L.MOCK ? '목업 모드' : `읽기 ${L.READ_MODEL} / 쓰기 ${L.WRITE_MODEL}`}, 요약 기준 ${COMPACT_DYN}토큰(시나리오 제외))`));
+}).listen(PORT, () => {
+  console.log(`GM 보조: http://localhost:${PORT}  (${L.MOCK ? '목업 모드' : `읽기 ${L.READ_MODEL} / 쓰기 ${L.WRITE_MODEL}`}, 요약 기준 ${COMPACT_DYN}토큰(시나리오 제외))`);
+  if (!L.MOCK) { // 키가 맞는지 시작할 때 한 번 확인(토큰 비용 없음). 틀리면 분석을 돌리기 전에 여기서 바로 알 수 있다
+    console.log(`API 키: ${L.keyMask()}` + (L.KEY_CLEANED ? ' — 키 앞뒤의 공백·따옴표를 자동으로 지웠어요' : ''));
+    L.checkKey().then((r) => { console.log(r.ok ? 'API 키 확인됨' : '⚠ API 키 점검 실패 — ' + r.msg); }).catch(() => {});
+  }
+});

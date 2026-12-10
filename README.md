@@ -12,7 +12,8 @@
 - `WRITE_MODEL` 선택지 작성·AI 요청용 (기본 claude-haiku-5-5. 품질이 아쉬우면 `WRITE_MODEL=claude-sonnet-5-5`)
 - `HEAVY_MODEL` 로그 분석 기본 모델 (기본 claude-sonnet-5-5, `ANALYZE_MODEL`로 따로 지정). 시나리오 구조화는 `STRUCT_MODEL`(기본 claude-haiku-5-5)로 따로 지정 가능
 - `MODEL` 둘 다 같은 모델로 (READ/WRITE 미지정 시)
-- `ANTHROPIC_API_KEY` 없으면 목업 모드
+- `ANTHROPIC_API_KEY` 없으면 목업 모드. 키 앞뒤의 공백·따옴표·`ANTHROPIC_API_KEY=` 글자는 자동으로 지워요. 서버가 켜질 때 키를 한 번 확인해(토큰 비용 없음) 서버 창에 `API 키 확인됨` 또는 `⚠ API 키 점검 실패 — …`를 보여 줘요. 브라우저에서 `http://localhost:3000/api/llm-check`로 다시 확인할 수 있어요.
+- **API 오류 안내**: 오류는 `LLM 401: …`처럼 상태 코드로 시작하고 원인과 고치는 법이 붙어요(401 키 거절 / 403 권한 / 404 모델 이름 / 400 크레딧 부족 / 429 한도 / 5xx·529 서버 바쁨 / 연결 실패). 429·500·502·503·529는 자동으로 최대 3번 다시 시도해요.
 예) `ANTHROPIC_API_KEY=키 node server.js`
 
 ## 동작

@@ -3,7 +3,12 @@
 const READ_MODEL = process.env.READ_MODEL || process.env.MODEL || 'claude-haiku-5-5';
 const WRITE_MODEL = process.env.WRITE_MODEL || process.env.MODEL || 'claude-haiku-5-5';
 const HEAVY_MODEL = process.env.HEAVY_MODEL || 'claude-sonnet-5-5'; // 시나리오 구조화·로그 분석 기본값(품질 우선, 호출이 드묾)
-const API_KEY = process.env.ANTHROPIC_API_KEY;
+// 키 정리: .bat에서 'set KEY=값 '처럼 뒤에 공백이 붙거나 따옴표·'ANTHROPIC_API_KEY=' 글자까지 같이 복사된 경우를 걸러 준다
+function cleanKey(k) { return String(k || '').replace(/^\uFEFF/, '').trim().replace(/^ANTHROPIC_API_KEY\s*=\s*/i, '').replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, ''); }
+const RAW_KEY = process.env.ANTHROPIC_API_KEY;
+const API_KEY = cleanKey(RAW_KEY);
+const KEY_CLEANED = !!RAW_KEY && RAW_KEY !== API_KEY; // 공백·따옴표를 지웠음
+const keyMask = () => (API_KEY ? `${API_KEY.slice(0, 7)}…${API_KEY.slice(-4)} (${API_KEY.length}자)` : '(없음)');
 const MOCK = process.env.MOCK === '1' || !API_KEY;
 const BASE = process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com';
 const TYPES = ['유지', '맥거핀', '복선', '돌발'];
@@ -14,19 +19,64 @@ const CS = require('./cases');
 const HDX = require('./handout');
 
 // ---------- 공통 ----------
+// ---------- API 요청: 실패 안내 + 자동 재시도 ----------
+// 오류 메시지는 항상 "LLM <상태코드>: ..."로 시작한다(다른 곳에서 이 앞부분으로 오류를 가려낸다). 뒤에 원인과 고치는 법, 마지막에 서버 원문을 붙인다.
+function errHint(status, raw) {
+  let msg = raw; try { const j = JSON.parse(raw); msg = (j.error && j.error.message) || raw; } catch (e) { /* 원문 그대로 */ }
+  const low = String(msg).toLowerCase();
+  let why = '';
+  if (status === 401) why = 'API 키가 거절됐어요. local-env.bat의 ANTHROPIC_API_KEY를 확인하세요: sk-ant-로 시작하는 키 전체를 앞뒤 공백·따옴표 없이 넣고, 콘솔(console.anthropic.com)에서 삭제·비활성화되지 않은 키인지, 다른 서비스의 키가 아닌지 보세요. 고친 뒤 start.bat을 다시 실행하세요.';
+  else if (status === 403) why = '이 키로는 이 요청을 할 수 없어요(권한·조직·지역 제한). 키가 속한 워크스페이스가 이 모델을 쓸 수 있는지 콘솔에서 확인하세요.';
+  else if (status === 404) why = '모델 이름을 찾을 수 없어요. READ_MODEL·WRITE_MODEL·HEAVY_MODEL·STRUCT_MODEL·KEY_MODEL 값이 맞는지, 이 키로 쓸 수 있는 모델인지 확인하세요.';
+  else if (status === 400 && /credit balance|billing|plans? & billing/.test(low)) why = '크레딧이 부족해요. 콘솔의 Plans & Billing에서 충전하세요.';
+  else if (status === 413) why = '요청이 너무 커요. 시나리오·로그를 나눠서 시도하세요.';
+  else if (status === 429) why = '요청 한도를 넘었어요(분당 처리량 등). 자동으로 다시 시도했지만 계속 막혔어요. 잠시 뒤 다시 하거나, 시나리오 구조화는 local-env.bat에 set STRUCT_PAR=1을 넣어 동시 처리 수를 줄여 보세요.';
+  else if (status === 529 || status >= 500) why = 'Anthropic 서버가 바쁘거나 문제가 있어요. 자동으로 다시 시도했지만 계속 실패했어요. 잠시 뒤 다시 시도하세요.';
+  return `${why ? why + ' ' : ''}(원문: ${String(msg).slice(0, 300)})`;
+}
+const sleepMs = (ms, signal) => new Promise((resolve, reject) => {
+  const t = setTimeout(resolve, ms);
+  if (signal) signal.addEventListener('abort', () => { clearTimeout(t); const e = new Error('aborted'); e.name = 'AbortError'; reject(e); }, { once: true });
+});
+const RETRY_STATUS = new Set([429, 500, 502, 503, 529]);
+async function post(bodyObj, signal) {
+  const body = JSON.stringify(bodyObj);
+  for (let n = 0; ; n++) {
+    let res;
+    try {
+      res = await fetch(`${BASE}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' }, body, signal });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      if (n < 2) { await sleepMs(1500 * (n + 1), signal); continue; }
+      const c = e && e.cause && (e.cause.code || e.cause.message);
+      throw new Error(`LLM 연결 실패: Anthropic 서버에 연결하지 못했어요. 인터넷·방화벽·VPN·프록시를 확인하세요. (${c || e.message})`);
+    }
+    if (res.ok) return res;
+    const raw = await res.text();
+    if (RETRY_STATUS.has(res.status) && n < 3) {
+      const ra = Number(res.headers.get('retry-after'));
+      await sleepMs(Math.min(20000, ra > 0 ? ra * 1000 : 2000 * (n + 1)), signal); continue;
+    }
+    const e = new Error(`LLM ${res.status}: ${errHint(res.status, raw)}`); e.status = res.status; throw e;
+  }
+}
+// 키가 맞는지 토큰 비용 없이 확인한다(모델 목록 조회). 시작할 때와 /api/llm-check에서 쓴다.
+async function checkKey() {
+  if (MOCK) return { ok: false, mock: true, msg: API_KEY ? '목업 모드로 켰어요(MOCK=1).' : 'ANTHROPIC_API_KEY가 없어서 목업 모드예요. local-env.bat에 키를 넣으세요.' };
+  try {
+    const res = await fetch(`${BASE}/v1/models?limit=1`, { headers: { 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(15000) });
+    if (res.ok) return { ok: true, msg: '키 확인됨' + (KEY_CLEANED ? ' (키 앞뒤의 공백·따옴표는 자동으로 지웠어요)' : '') };
+    return { ok: false, status: res.status, msg: `LLM ${res.status}: ${errHint(res.status, await res.text())}` };
+  } catch (e) { return { ok: false, msg: `LLM 연결 실패: ${e.name === 'TimeoutError' ? '15초 안에 응답이 없어요' : (e.cause && (e.cause.code || e.cause.message)) || e.message}` }; }
+}
+
 async function call(model, system, user, maxTokens, signal, extra) {
   // system: [{text, cache?}]. cache:true 인 블록까지의 앞부분이 프롬프트 캐시 대상이 된다.
   const sys = system.map((b) => (b.cache
     ? { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }
     : { type: 'text', text: b.text }));
   const t0 = Date.now();
-  const res = await fetch(`${BASE}/v1/messages`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system: sys, messages: [{ role: 'user', content: user }], ...(extra || {}) }),
-    signal,
-  });
-  if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text()}`);
+  const res = await post({ model, max_tokens: maxTokens, system: sys, messages: [{ role: 'user', content: user }], ...(extra || {}) }, signal);
   const data = await res.json();
   const u = data.usage || {};
   const usage = { input: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, output: u.output_tokens || 0 };
@@ -40,13 +90,7 @@ const STREAM = process.env.STREAM !== '0';
 async function callStream(model, system, user, maxTokens, signal, onText) {
   const sys = system.map((b) => (b.cache ? { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } } : { type: 'text', text: b.text }));
   const t0 = Date.now();
-  const res = await fetch(`${BASE}/v1/messages`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, stream: true, system: sys, messages: [{ role: 'user', content: user }] }),
-    signal,
-  });
-  if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text()}`);
+  const res = await post({ model, max_tokens: maxTokens, stream: true, system: sys, messages: [{ role: 'user', content: user }] }, signal);
   const rd = res.body.getReader(), dec = new TextDecoder();
   let buf = '', text = '', stop = '';
   const usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, promptTotal: 0 };
@@ -1217,4 +1261,4 @@ async function keyCompact(prev, lines) {
   return { text: r.text.trim(), usage: r.usage };
 }
 
-module.exports = { keyRun, keyCompact, twistOK, resolveQuestions, passageIndex, retrieve, freeRun, freePresets, freeMemes, flowBatch, read, write, compact, detectGM, assist, handoutBody, draftHandouts, analyzeSpeaker, structureScenario, structurePlan, mergeStruct, MOCK, READ_MODEL, WRITE_MODEL };
+module.exports = { call, post, checkKey, keyMask, KEY_CLEANED, keyRun, keyCompact, twistOK, resolveQuestions, passageIndex, retrieve, freeRun, freePresets, freeMemes, flowBatch, read, write, compact, detectGM, assist, handoutBody, draftHandouts, analyzeSpeaker, structureScenario, structurePlan, mergeStruct, MOCK, READ_MODEL, WRITE_MODEL };
