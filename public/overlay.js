@@ -143,13 +143,14 @@ function renderList() {
     if (o.affinity && o.affinity.length) { const aff = chipsOf(o.affinity, false); aff.classList.add('oaff'); aff.onclick = row.onclick; c.appendChild(aff); } // 둘째 줄: PL별 호감도
     const d = el('div', 'odetail');
     d.appendChild(el('div', 'onarr', o.narration));
+    if (o.lazy) { const ex = el('button', 'ghost', '본문 쓰기 ✍'); ex.onclick = async (e) => { e.stopPropagation(); ex.disabled = true; ex.textContent = '쓰는 중…'; try { await api('expand', { index: i }); } catch (er) { ex.disabled = false; ex.textContent = '다시 시도'; } }; d.appendChild(ex); }
     if (o.check) d.appendChild(el('div', 'oextra', '판정 ' + o.check));
     if (o.followup) d.appendChild(el('div', 'oextra', '이어가기 ' + o.followup));
     if (o.handout) d.appendChild(handoutRow(o.handout));
     const act = el('div', 'oact');
     const pick = el('button', null, '채택'); pick.onclick = (e) => { e.stopPropagation(); api('pick', { index: i }); };
     if (sg.partial) pick.disabled = true;
-    const copy = el('button', 'ghost', '복사'); copy.onclick = (e) => { e.stopPropagation(); navigator.clipboard && navigator.clipboard.writeText(o.narration); copy.textContent = '복사됨'; };
+    const copy = el('button', 'ghost', '복사'); copy.onclick = async (e) => { e.stopPropagation(); let t = o.narration; if (o.lazy) { try { const r = await api('expand', { index: i }); if (!r.narration) return; t = r.narration; } catch (er) { return; } } navigator.clipboard && navigator.clipboard.writeText(t); copy.textContent = '복사됨'; };
     act.append(pick, copy); d.appendChild(act);
     c.appendChild(d); box.appendChild(c);
   });

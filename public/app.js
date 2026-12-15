@@ -121,7 +121,8 @@ function renderCards(sg) {
     c.appendChild(row);
     const bar = el('div', 'bar'); const fill = el('i'); fill.style.width = o.fit + '%'; bar.appendChild(fill); c.appendChild(bar);
     if (o.title) c.appendChild(el('div', 'ctitle', o.title));
-    c.appendChild(el('div', 'narr', o.narration));
+    c.appendChild(el('div', 'narr' + (o.lazy ? ' lazy' : ''), o.narration));
+    if (o.lazy) { const ex = el('button', 'ghost', '본문 쓰기 ✍'); ex.onclick = async (e) => { e.stopPropagation(); ex.disabled = true; ex.textContent = '쓰는 중…'; try { await api('expand', { index: i }); } catch (er) { ex.disabled = false; ex.textContent = '다시 시도'; } }; c.appendChild(ex); }
     if (o.check) { const k = el('div', 'extra'); k.appendChild(el('b', null, '판정 ')); k.appendChild(document.createTextNode(o.check)); c.appendChild(k); }
     if (o.followup) { const k = el('div', 'extra'); k.appendChild(el('b', null, '이어가기 ')); k.appendChild(document.createTextNode(o.followup)); c.appendChild(k); }
     c.appendChild(el('div', 'reason', '근거: ' + o.reason));
@@ -129,7 +130,7 @@ function renderCards(sg) {
     if (o.affinity && o.affinity.length) c.appendChild(affChips(o.affinity));
     const pick = el('button', null, '채택'); pick.onclick = () => api('pick', { index: i });
     if (sg.partial) pick.disabled = true; // 다 만들어진 뒤 순서가 바뀔 수 있어 그때까지 채택을 막는다
-    const copy = el('button', 'ghost', '복사'); copy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(o.narration);
+    const copy = el('button', 'ghost', '복사'); copy.onclick = async () => { let t = o.narration; if (o.lazy) { try { const r = await api('expand', { index: i }); if (!r.narration) return; t = r.narration; } catch (er) { return; } } navigator.clipboard && navigator.clipboard.writeText(t); };
     const actions = el('div'); actions.style.marginTop = '6px'; actions.append(pick, copy); c.appendChild(actions);
     box.appendChild(c);
   });

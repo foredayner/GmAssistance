@@ -157,6 +157,10 @@ http.createServer((req, res) => {
         { slot: 'hint', title: 'E (5번째라 버려짐)', base: 50, features: ['guided', 'directed'], reason: 'r', narration: 'n' } ] };
       if (want && process.env.FAKE_SLOTS === '1') out.options = want.map((k, i) => ({ slot: k, title: 'T-' + k, base: 50 + i, features: ['calm'], reason: 'r', narration: `${k} 선택지 본문입니다 ${Date.now() % 1000}`, check: '', followup: 'f' }));
     }
+    try { const ui = JSON.parse(user); // 시험: 본문 나중에 쓰기(lazy_body)와 본문 쓰기(expand)
+      if (ui.expand && out) out = { options: [{ slot: ui.expand.slot, narration: `${ui.expand.slot} 본문 전체 연출입니다. 길게 이어지는 설명.` }] };
+      else if (ui.lazy_body && out && Array.isArray(out.options)) out.options = out.options.map((x) => { const { narration, ...r } = x; return { ...r, brief: String(narration || '요약').slice(0, 20) }; });
+    } catch (e) { /* 입력이 JSON이 아니면 건너뜀 */ }
     if (process.env.FAKE_HANDOUT && out && Array.isArray(out.options)) { // 시험: hint 칸(없으면 첫 칸)에 핸드아웃 붙이기. h1 같은 id 또는 'new'
       const given = (() => { try { return JSON.parse(user).handouts_given || []; } catch { return []; } })();
       const hd = process.env.FAKE_HANDOUT === 'new' ? { new: true, title: '낡은 메모', kind: '메모', brief: '서랍 속 메모' } : (given.includes(process.env.FAKE_HANDOUT) ? null : process.env.FAKE_HANDOUT);

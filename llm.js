@@ -207,9 +207,29 @@ const clamp = (n, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, Math.round(Numb
 // 시나리오는 항상 같은 글자열이어야 캐시가 적중한다 → current_scene(자주 바뀜)은 제외하고 user 쪽으로 보낸다.
 // 근거 문장(src)·검수 메타(src_ok)·미해결 질문(questions)은 GM 검수용이라 AI 프롬프트에서 뺀다 → 토큰 절감 + 캐시 안정
 const GM_ONLY_KEYS = new Set(['src', 'src_ok', 'questions']);
+// 비용 절감: 씬이 많은 시나리오는 지금 씬과 바로 이어진 씬(나가는 길·들어오는 길)만 자세히 보내고, 나머지 씬은 이름·가는 길·한 줄만 보낸다.
+// 멀리 있는 인물·핸드아웃도 줄인다. 사실(facts)·비밀(secrets)은 일관성과 안전을 위해 전부 보낸다. 지금 씬이 바뀌면 보내는 글이 달라져 캐시를 한 번 다시 쓴다.
+// options.json 의 cost.slim 으로 끌 수 있다.
+function slimCfg() { try { return { slim: true, minScenes: 12, indexChars: 28, ...((F.cfg().cost) || {}) }; } catch (e) { return { slim: false }; } }
+function slimScenario(sc, k) {
+  const scenes = sc.scenes || [], cur = sc.current_scene;
+  const near = new Set([cur]);
+  const curS = scenes.find((s) => s.id === cur);
+  ((curS && curS.exits) || []).forEach((e) => e && e.to && near.add(e.to));
+  scenes.forEach((s) => { if ((s.exits || []).some((e) => e && e.to === cur)) near.add(s.id); });
+  const cut = (t, n) => { const x = String(t || '').replace(/\s+/g, ' '); return x.length > n ? x.slice(0, n) + '…' : x; };
+  return {
+    ...sc,
+    scenes: scenes.map((s) => (near.has(s.id) ? s : { id: s.id, name: s.name, ...(s.description ? { description: cut(s.description, k.indexChars) } : {}), exits: (s.exits || []).map((e) => ({ to: e.to })) })),
+    npcs: (sc.npcs || []).map((n) => (!n.scene || near.has(n.scene) ? n : { id: n.id, name: n.name, scene: n.scene, voice: cut(n.voice, 40) })),
+    handouts: (sc.handouts || []).map((h) => (!h.scene || near.has(h.scene) ? h : { id: h.id, title: h.title, kind: h.kind, scene: h.scene })),
+  };
+}
 function scenarioText(sc) {
-  const { current_scene, ...rest } = sc;
-  return '[시나리오 전체]\n' + JSON.stringify(rest, (k, v) => (GM_ONLY_KEYS.has(k) || k === 'body' || k === 'draft' || k === 'meta' || k === 'wear' ? undefined : v));
+  const k = slimCfg();
+  const src = k.slim && (sc.scenes || []).length >= k.minScenes ? slimScenario(sc, k) : sc;
+  const { current_scene, ...rest } = src;
+  return (src === sc ? '[시나리오 전체]\n' : '[시나리오 — 지금 씬과 이어진 씬만 자세히, 나머지 씬은 이름·가는 길 위주의 목차]\n') + JSON.stringify(rest, (k2, v) => (GM_ONLY_KEYS.has(k2) || k2 === 'body' || k2 === 'draft' || k2 === 'meta' || k2 === 'wear' ? undefined : v));
 }
 const txt = (x) => (typeof x === 'string' ? x : (x && x.text) || '');
 const curScene = (sc) => sc.scenes.find((s) => s.id === sc.current_scene) || sc.scenes[0];
@@ -226,7 +246,8 @@ const READ_BASE = `너는 TRPG 세션의 진행 상황을 읽는 분석기다. G
 - state.pending: GM이 아직 답하지 않은 PL의 선언·요청·질문을 한 줄(80자 이내)로 쓴다. 그 사이에 낀 PC끼리의 잡담·혼잣말·웃음·감탄은 넣지 않는다. 같은 선언에 대한 판정 요청과 판정 결과(누가 성공/실패했는지)는 이 한 줄에 합친다. 예: "지은비가 '심연과 무저갱' 이미지를 말함 → 로자리가 지능 판정 요청, 로이 실패·영진 보통 성공". prev_state.pending이 있고 그 뒤 로그에 GM의 진행 발화가 없으면 유지·갱신하고, GM이 이미 답했고 새 선언이 없으면 빈 문자열.
 - state.situation: 현재 상황 한 줄. state.progress: 시나리오 목표 기준 진행도 0~100.
 - state.sit: 현재 상황의 유형 id. 아래 [상황 유형] 목록의 id 중 하나만 쓴다(목록에 없으면 etc).
-- state.clues_found / missing_clues: 현재 씬 기준 단서.
+- state.clues_new: 이번에 새로 찾았거나 새로 드러난 단서의 이름만(최대 5개, 없으면 []). prev_state.clues_found에 이미 있는 것은 다시 쓰지 않는다. 입력 scene_changed가 true이면 현재 씬 기준으로 다시 정리해 이 씬에서 이미 찾은 단서를 모두 쓴다.
+- state.missing_clues: 현재 씬에서 아직 못 찾은 단서. prev_state.missing_clues와 같으면 이 필드를 통째로 생략한다(바뀌었거나 scene_changed가 true일 때만 쓴다).
 - state.repeat: PL이 같은 장소·행동을 반복한 횟수(마지막 GM 진행 이후).
 - state.mood: PL 분위기 한 줄(예: 느긋함, 지루함, 긴장).
 - state.dev: PC들의 행동이 시나리오 줄기에서 얼마나 벗어났는지. none(시나리오가 예상하는 진행), minor(씬·장소는 같은데 방법·순서·소품이 시나리오와 다름), major(시나리오에 없는 장소·사건으로 가거나 경로를 건너뜀). 판단은 지금 씬의 exits·clues와 로그 비교로 한다. state.dev_note: 무엇이 달라졌는지 한 줄(60자 이내, none이면 빈 문자열). state.rejoin: major일 때 시나리오에서 PL이 결국 돌아갈 다음 목표 씬 이름(40자 이내, 아니면 빈 문자열).
@@ -234,7 +255,7 @@ const READ_BASE = `너는 TRPG 세션의 진행 상황을 읽는 분석기다. G
 - state.where: PC들과 이 장면의 주요 NPC가 지금 어디에 있는지 한 줄(예: "PC들·로저: 1층 응접실, 로자리: 응접실 소파에서 기침 중"). 로그에 이동(올라간다·내려간다·나간다·도착)이 나오면 갱신하고, 불분명하면 prev_state.where를 유지한다. 로그에 없는 위치를 지어내지 않는다.
 - hits: new_pl_messages(i는 번호)의 발언마다 아래 [성향 기준]에 해당하는 기준 id를 보고한다. 점수는 계산하지 않는다(서버가 계산). 발언마다 축별로 가장 강한 기준 하나만, 해당 없으면 내지 않는다. 안정↔혼돈은 시나리오·GM의 직전 진행에서 벗어났는지로 판단한다. o는 기회가 있었는데 택한 경우만 true(아니면 생략). q는 근거 발언의 일부를 20자 이내로, 큰따옴표 없이. new_pl_messages가 비어 있으면 [].
 - fixes: voice_lines(음성 인식으로 받아 적은 PL 발언 [{id,text}])가 있을 때만 쓴다. 인식이 틀렸다고 확신하는 줄만 {"id":"그 줄 id","text":"고친 전체 문장","conf":0~1}로 낸다. 고치는 것: 시나리오의 인물·장소·용어와 발음이 비슷하게 잘못 받아 적힌 말, 명백한 받아쓰기 오류. 고치지 않는 것: 말의 뜻, 숫자·판정 결과, 말투·문장 다듬기, 없는 말 추가. 고칠 줄이 없으면 [] (대부분 [] 이다).
-형식: {"kind":"act","is_action":true,"reason":"","state":{"pending":"","situation":"","progress":0,"clues_found":[],"missing_clues":[],"repeat":0,"mood":"","where":"","dev":"none","dev_note":"","rejoin":"","skipped":[],"sit":"investigate"},"hits":[{"who":"이름","i":0,"id":"E2","o":true,"q":""}],"fixes":[]}`;
+형식: {"kind":"act","is_action":true,"reason":"","state":{"pending":"","situation":"","progress":0,"clues_new":[],"repeat":0,"mood":"","where":"","dev":"none","dev_note":"","rejoin":"","skipped":[],"sit":"investigate"},"hits":[{"who":"이름","i":0,"id":"E2","o":true,"q":""}],"fixes":[]}`;
 const readSystem = () => READ_BASE + '\n\n[상황 유형]\n' + CS.sitBlock() + '\n\n' + C.promptBlock(P.PL_AXES);
 
 // 음성 인식으로 들어온 줄(아직 교정 검사를 안 거친 것)만 AI에게 보여 준다. 최근 10줄 안에서 최대 6개.
@@ -248,7 +269,8 @@ function normFixes(a) {
 function readInput(state) {
   return JSON.stringify({
     current_scene_id: state.scenario.current_scene,
-    prev_state: state.reader ? { pending: state.reader.pending || '', situation: state.reader.situation, progress: state.reader.progress, clues_found: state.reader.clues_found, where: state.reader.where || '' } : null,
+    scene_changed: !(state.reader && state.reader.sc === state.scenario.current_scene),
+    prev_state: state.reader ? { pending: state.reader.pending || '', situation: state.reader.situation, progress: state.reader.progress, clues_found: state.reader.clues_found, missing_clues: state.reader.missing_clues || [], where: state.reader.where || '' } : null,
     memory: memoryView(state.memory),
     decisions: state.decisions.slice(-10),
     ledger: ledgerTexts(state),
@@ -258,6 +280,16 @@ function readInput(state) {
   });
 }
 
+// 읽기 결과의 단서: AI는 바뀐 것만 돌려주고(clues_new), 서버가 이전 값과 합친다. 씬이 바뀌었으면 AI가 새로 정리한 값을 쓴다. 옛 형식(clues_found 전체)도 받아 준다.
+function clueState(state, s) {
+  const prev = state.reader || {}, same = prev.sc === state.scenario.current_scene;
+  let found;
+  if (Array.isArray(s.clues_new)) found = same ? [...new Set([...(prev.clues_found || []), ...arr(s.clues_new)])] : arr(s.clues_new);
+  else if (Array.isArray(s.clues_found)) found = arr(s.clues_found);
+  else found = same ? (prev.clues_found || []) : [];
+  const missing = Array.isArray(s.missing_clues) ? arr(s.missing_clues) : (same ? (prev.missing_clues || []) : []);
+  return { clues_found: found, missing_clues: missing.filter((m) => !found.includes(m)), sc: state.scenario.current_scene };
+}
 async function read(state) {
   if (MOCK) return mockRead(state);
   const { o, usage } = await callJSON('상황 읽기', READ_MODEL, [{ text: readSystem() }, { text: scenarioText(state.scenario), cache: true }], readInput(state), 1500);
@@ -272,7 +304,7 @@ async function read(state) {
     fixes: normFixes(o.fixes), checked: voiceLines(state, 'PL').map((v) => v.id),
     ...(() => { const K = ['act', 'ask', 'roll', 'pc', 'solo', 'chat']; const kind = K.includes(o.kind) ? o.kind : ''; return { kind, is_action: kind ? ['act', 'ask', 'roll'].includes(kind) : o.is_action !== false, reason: String(o.reason || '').replace(/\s+/g, ' ').trim().slice(0, 120) }; })(),
     hits,
-    state: { pending: String(s.pending || '').replace(/\s+/g, ' ').trim().slice(0, 160), situation: String(s.situation || ''), progress: clamp(s.progress), clues_found: arr(s.clues_found), missing_clues: arr(s.missing_clues), repeat: clamp(s.repeat, 0, 999), mood: String(s.mood || ''), where: String(s.where || '').replace(/\s+/g, ' ').trim().slice(0, 140), dev: ['minor', 'major'].includes(s.dev) ? s.dev : 'none', dev_note: String(s.dev_note || '').replace(/\s+/g, ' ').trim().slice(0, 80), rejoin: String(s.rejoin || '').replace(/\s+/g, ' ').trim().slice(0, 50), skipped: arr(s.skipped).slice(0, 3).map((x) => x.slice(0, 30)), sit: CS.sitId(s.sit) },
+    state: { pending: String(s.pending || '').replace(/\s+/g, ' ').trim().slice(0, 160), situation: String(s.situation || ''), progress: clamp(s.progress), ...clueState(state, s), repeat: clamp(s.repeat, 0, 999), mood: String(s.mood || ''), where: String(s.where || '').replace(/\s+/g, ' ').trim().slice(0, 140), dev: ['minor', 'major'].includes(s.dev) ? s.dev : 'none', dev_note: String(s.dev_note || '').replace(/\s+/g, ' ').trim().slice(0, 80), rejoin: String(s.rejoin || '').replace(/\s+/g, ' ').trim().slice(0, 50), skipped: arr(s.skipped).slice(0, 3).map((x) => x.slice(0, 30)), sit: CS.sitId(s.sit) },
     usage,
   };
 }
@@ -353,6 +385,9 @@ GM이 다음에 할 수 있는 진행을 제안한다. 선택지의 주어는 �
 - base에는 시나리오 충실도, pacing_hint, 분위기(state.mood), 채택된 연출과의 정합성만 반영한다. 반복 횟수, 혼돈도, PL 성향, GM 성향, GM 습관은 서버가 곱해서 계산하므로 base에 반영하지 않는다(중복 계산 방지).
 - features 목록(이 id만 쓴다):
 ${F.featureBlock()}
+[본문 나중에 쓰기]
+- 입력의 lazy_body가 true이면 narration을 쓰지 않고 brief(GM이 말하거나 하는 일의 핵심 한 줄, 60자 이내)를 대신 쓴다. check와 followup은 각각 한 문장 이내로 짧게. 본문은 GM이 고른 뒤 따로 요청한다.
+- 입력의 expand가 있으면 그 선택지 하나(slot, title, brief)의 narration 본문만 쓴다(GM이 그대로 읽을 2~4문장). 출력은 {"options":[{"slot":"그 slot","narration":"..."}]} 하나만이고 다른 필드는 낼 필요 없다. title·brief와 어긋나지 않게, 위의 narration 규칙(비밀·핸드아웃·말투)을 그대로 지킨다.
 출력은 JSON 하나만: {"options":[{"slot":"safe","title":"...","base":70,"features":["clue","calm"],"reason":"...","narration":"...","check":"...","followup":"..."}]}`;
 
 // PL이 결과가 불확실한 조사·관찰을 선언했고 아직 판정이 오가지 않았으면, 첫 칸(안전)을 "판정 요청"으로 쓰게 한다
@@ -380,7 +415,7 @@ function handoutInput(state) {
   if (!has && !pol.improv) return {};
   return { handouts_given: Object.keys(H.given), handout_policy: { improv: pol.improv }, recent_handouts: H.improv.slice(-5).map((x) => x.title) };
 }
-function writeInput(state, slotsOverride, prefetch) {
+function writeInput(state, slotsOverride, prefetch, extra) {
   const Q = state.qual || { offers: [], streak: {} };
   const ignored = Object.keys(Q.streak || {}).filter((k) => Q.streak[k] >= 3);
   return JSON.stringify({
@@ -389,6 +424,7 @@ function writeInput(state, slotsOverride, prefetch) {
     linger: { level: (state.linger && state.linger.level) || 0, turns: (state.linger && state.linger.noProg) || 0 },
     deviation: { policy: (state.settings && state.settings.deviation) || 'balanced', turns: state.devTurns || 0 },
     slots: slotsOverride || (state.partyCtx && state.partyCtx.slots) || SLOTS,
+    ...(extra || {}),
     ...(prefetch ? { prefetch: true } : {}),
     ...(needRoll(state, prefetch) && (slotsOverride || (state.partyCtx && state.partyCtx.slots) || SLOTS).includes('safe') ? { roll_first: true } : {}),
     recent_offered: (Q.offers || []).slice(-3).map((o) => o.map((x) => ({ slot: x.slot, title: x.title, start: String(x.narration || '').slice(0, 40) }))),
@@ -410,6 +446,17 @@ function writeInput(state, slotsOverride, prefetch) {
   });
 }
 
+function lazyOn() { try { return !MOCK && (F.cfg().cost || {}).lazyBody !== false; } catch (e) { return false; } }
+// 선택지 본문 쓰기: 제목·한 줄 요약만 있는 선택지(lazy)를 GM이 고르거나 펼칠 때 같은 시스템·시나리오 앞부분(캐시)을 써서 본문 하나만 만든다.
+async function expandBody(state, opt) {
+  const sys = [{ text: WRITE_SYSTEM() }, { text: scenarioText(state.scenario), cache: true }];
+  const input = writeInput(state, [opt.slot], false, { expand: { slot: opt.slot, title: opt.title, brief: String(opt.narration || '').slice(0, 200), check: opt.check || '', ...(opt.handout && opt.handout.id ? { handout: opt.handout.id } : {}) } });
+  const { o, usage } = await callJSON('선택지 본문', WRITE_MODEL, sys, input, 1200);
+  const x = (Array.isArray(o.options) ? o.options : []).find((y) => y && String(y.narration || '').trim()) || {};
+  const narration = String(x.narration || o.narration || '').trim();
+  if (!narration) throw new Error('선택지 본문이 비어 왔어요. 다시 시도해 주세요.');
+  return { narration, usage };
+}
 async function write(state, o = {}) {
   if (MOCK) {
     const r = mockWrite(state), pick = require('./handout').mockPick(state);
@@ -419,8 +466,9 @@ async function write(state, o = {}) {
   const slots0 = (o.slots || (state.partyCtx && Array.isArray(state.partyCtx.slots) && state.partyCtx.slots.length ? state.partyCtx.slots : SLOTS)).filter((k) => SLOTS.includes(k));
   const slots = twistOK(state) ? slots0 : (slots0.length > 1 ? slots0.filter((k) => k !== 'twist') : slots0); // 변주가 어울리지 않는 상황이면 그 칸은 만들지 않는다
   const sys = [{ text: WRITE_SYSTEM() }, { text: scenarioText(state.scenario), cache: true }];
-  const input = writeInput(state, slots, o.prefetch);
-  const max = slots.length <= 1 ? 2200 : 5000;
+  const lazy = o.lazy !== false && lazyOn();
+  const input = writeInput(state, slots, o.prefetch, lazy ? { lazy_body: true } : null);
+  const max = lazy ? (slots.length <= 1 ? 900 : 2000) : (slots.length <= 1 ? 2200 : 5000);
   let obj = null, usage = null, truncated = false;
   if (STREAM) {
     try {
@@ -450,13 +498,15 @@ async function write(state, o = {}) {
 
 // 후보 하나를 안전한 모양으로 정리 (옛 형식: fit만 있고 base/features가 없어도 받아 준다)
 function normCand(x) {
+  const lazy = !String(x.narration || '').trim() && !!String(x.brief || '').trim();
   return {
+    ...(lazy ? { lazy: true } : {}),
     slot: SLOTS.includes(x.slot) ? x.slot : '',
     title: String(x.title || ''),
     base: clamp(x.base != null ? x.base : x.fit),
     features: F.cleanFeatures(x.features),
     reason: String(x.reason || ''),
-    narration: String(x.narration || ''),
+    narration: String(x.narration || x.brief || '').slice(0, lazy ? 200 : 100000),
     check: String(x.check || ''),
     followup: String(x.followup || ''),
     handout: normHandout(x.handout),
@@ -1261,4 +1311,4 @@ async function keyCompact(prev, lines) {
   return { text: r.text.trim(), usage: r.usage };
 }
 
-module.exports = { call, post, checkKey, keyMask, KEY_CLEANED, keyRun, keyCompact, twistOK, resolveQuestions, passageIndex, retrieve, freeRun, freePresets, freeMemes, flowBatch, read, write, compact, detectGM, assist, handoutBody, draftHandouts, analyzeSpeaker, structureScenario, structurePlan, mergeStruct, MOCK, READ_MODEL, WRITE_MODEL };
+module.exports = { scenarioText, expandBody, lazyOn, call, post, checkKey, keyMask, KEY_CLEANED, keyRun, keyCompact, twistOK, resolveQuestions, passageIndex, retrieve, freeRun, freePresets, freeMemes, flowBatch, read, write, compact, detectGM, assist, handoutBody, draftHandouts, analyzeSpeaker, structureScenario, structurePlan, mergeStruct, MOCK, READ_MODEL, WRITE_MODEL };

@@ -243,5 +243,13 @@
   "handout": {
     "improv": true,
     "cooldown": 6
+  },
+  "cost": {
+    "_설명": "비용 절감. slim=true 이면 씬이 minScenes 개 이상인 시나리오에서 지금 씬과 바로 이어진 씬만 자세히 보내고 나머지 씬·인물·핸드아웃은 목차(이름·가는 길)만 보내요(사실·비밀은 전부). lazyBody=true 이면 선택지는 제목·한 줄 요약만 먼저 만들고, GM이 고르거나 펼칠 때 본문을 따로 써요. 품질이 떨어지면 끄세요.",
+    "slim": true,
+    "minScenes": 12,
+    "indexChars": 28,
+    "lazyBody": true,
+    "briefChars": 60
   }
 }

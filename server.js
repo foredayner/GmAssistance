@@ -627,6 +627,29 @@ function flowChunksView(an) {
   }));
 }
 
+const expanding = new Map(); // 같은 선택지 본문을 두 번 쓰지 않도록 진행 중인 요청을 공유
+async function expandOpt(index) {
+  const sg = state.suggestions;
+  const o = sg && !sg.partial && sg.options && sg.options[index];
+  if (!o) throw new Error('선택지를 찾을 수 없어요.');
+  if (!o.lazy) return o;
+  const key = (sg.at || 0) + ':' + index;
+  if (!expanding.has(key)) expanding.set(key, (async () => {
+    try {
+      const r = await L.expandBody(state, o);
+      addUsage('write', r.usage);
+      const cur = state.suggestions && state.suggestions.options && state.suggestions.options[index];
+      if (cur && cur.slot === o.slot) {
+        cur.narration = String(r.narration).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, (FIT.cfg().quality || {}).maxNarration || 700); delete cur.lazy;
+        const q = (state.qual.offers || []).flat().find((x) => x.slot === cur.slot && x.title === cur.title); if (q) q.narration = cur.narration;
+        broadcast('suggestions', state.suggestions); save();
+      }
+      return cur || o;
+    } finally { expanding.delete(key); }
+  })());
+  return expanding.get(key);
+}
+
 // ---------- 선택지 품질: 직전 선택지 기억 · 칸별 연속 미채택 · 비슷함 표시 · 형식 정리 ----------
 function bigrams(str) { const t = String(str).replace(/[^\p{L}\p{N}]/gu, ''); const g = new Set(); for (let i = 0; i < t.length - 1; i++) g.add(t.slice(i, i + 2)); return g; }
 function similarity(a, b) { const x = bigrams(a), y = bigrams(b); if (!x.size || !y.size) return 0; let n = 0; x.forEach((k) => { if (y.has(k)) n++; }); return n / Math.min(x.size, y.size); }
@@ -696,7 +719,7 @@ function startPrefetch(m) { // m이 null이면 "GM 발언 직후 PL이 요구할
   state.casesCtx = casesCtxFor(null);
   const pf = { slot, at: now, logLen: state.log.length, predicted: !m, abort: new AbortController(), done: false, cand: null };
   state.pfStats.tried++;
-  pf.promise = L.write(state, { slots: [slot], prefetch: true, signal: pf.abort.signal }).then((w) => { pf.done = true; pf.cand = (w.raw || [])[0] || null; addUsage('write', w.usage); return pf.cand; }).catch(() => { pf.done = true; return null; });
+  pf.promise = L.write(state, { slots: [slot], prefetch: true, lazy: !rpActive(), signal: pf.abort.signal }).then((w) => { pf.done = true; pf.cand = (w.raw || [])[0] || null; addUsage('write', w.usage); return pf.cand; }).catch(() => { pf.done = true; return null; });
   state.pf = pf;
 }
 
@@ -717,10 +740,10 @@ async function writeFlow(slots, meta) {
   const addPart = (c) => { if (!c.slot || shown.has(c.slot)) return; shown.set(c.slot, FIT.finish(state, [c])[0]); emit(); };
   const mainSlots = use ? slots.filter((k) => k !== pf.slot) : slots;
   const jobs = [];
-  jobs.push(mainSlots.length ? L.write(state, { slots: mainSlots, onOption: addPart }) : Promise.resolve(null));
+  jobs.push(mainSlots.length ? L.write(state, { slots: mainSlots, lazy: !rpActive(), onOption: addPart }) : Promise.resolve(null));
   if (use) jobs.push(pf.promise.then(async (c) => {
     if (c) { addPart(c); return { cand: c }; }
-    const w = await L.write(state, { slots: [pf.slot], onOption: addPart }); // 미리 만들기가 실패하면 그 칸만 다시
+    const w = await L.write(state, { slots: [pf.slot], lazy: !rpActive(), onOption: addPart }); // 미리 만들기가 실패하면 그 칸만 다시
     addUsage('write', w.usage); return { cand: (w.raw || [])[0] || null };
   }));
   const [main, pre] = await Promise.all(jobs);
@@ -1162,10 +1185,15 @@ const routes = {
     json(res, 200, state.settings);
   },
 
+  'POST /api/expand': async (req, res) => { // 제목·한 줄만 있는 선택지의 본문 쓰기
+    const { index } = await readBody(req);
+    try { const o = await expandOpt(index); json(res, 200, { ok: true, narration: o.narration }); } catch (e) { json(res, 500, { error: e.message }); }
+  },
   'POST /api/pick': async (req, res) => {
     const { index } = await readBody(req);
-    const o = state.suggestions && !state.suggestions.partial && state.suggestions.options && state.suggestions.options[index];
+    let o = state.suggestions && !state.suggestions.partial && state.suggestions.options && state.suggestions.options[index];
     if (!o) return json(res, 400, { error: 'no such option' });
+    if (o.lazy) { try { o = await expandOpt(index); } catch (e) { return json(res, 500, { error: e.message }); } }
     state.decisions.push(`[${slotKo(o)}] ${o.narration}`);
     noteChoice(o);
     try {
